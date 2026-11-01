@@ -700,6 +700,17 @@ public final class PipBoard extends LinearLayout {
         }
     }
 
+    /** 悬浮桌面改造：外部强制同步（翻回主页时调）——立即一拍 + 布局稳定后再一拍
+     *  （翻页动画中画布尺寸可能未定，guard 会拦掉第一拍，350ms 后那拍兜底）。 */
+    public void syncNow() {
+        syncSlotRect(1);
+        syncSlotRect(2);
+        ui.postDelayed(() -> {
+            syncSlotRect(1);
+            syncSlotRect(2);
+        }, 350);
+    }
+
     /** 静态场景（showPicker）用的读档版：model 实例拿不到时直接读配置档。 */
     private static boolean floatModeStatic(Context c) {
         try { return new LauncherModel(c, false).floatSlotsEnabled; }

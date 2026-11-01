@@ -293,6 +293,15 @@ public class HomeActivity extends BaseActivity implements AppGridPage.Host {
         // 按槽1绑定包名择源（车机高德→NC / 手机高德→AN / 其他→全停），关时
         // legacy 静态 navPkg 绑定 + 门全开（历史行为逐字节不变）。
         NavSource.apply(this, model);
+        // 悬浮桌面改造：从别的应用回桌面 → 强制贴框重挂（onResume 时画布布局
+        // 还没落定，延迟一拍等 SLOT_RECT 刷新；leaveHome 摘过的卡由 ensure 重建）
+        if (model != null && model.floatSlotsEnabled) {
+            FloatSlotsService.ensure(this);
+            ui.postDelayed(() -> {
+                if (pip != null) pip.syncNow();
+                FloatSlotsService.ensure(this);
+            }, 420);
+        }
         if (model != null && model.keepScreenOn) {
             getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         } else {
@@ -1078,6 +1087,17 @@ public class HomeActivity extends BaseActivity implements AppGridPage.Host {
 
     /** 翻页回调：单应用模式锁了翻页，万一被程序切走，这里兜底退回分屏。 */
     private void onPageChanged(int index) {
+        // 悬浮桌面改造（页级联动）：悬浮窗只固定在主页画框当中 ——
+        //  · 滑到驻车页/负一屏 → 收起（摘卡 + closemap），绝不溢出到别的页面；
+        //  · 回主页 → 拉服务重挂 + 强制贴框（画布矩形刷新两拍，防翻页动画中尺寸未定）
+        if (model != null && model.floatSlotsEnabled) {
+            if (index == PAGE_MAIN) {
+                FloatSlotsService.ensure(this);
+                if (pip != null) pip.syncNow();
+            } else {
+                FloatSlotsService.leaveHome(this);
+            }
+        }
         if (index != PAGE_MAIN && pip != null && pip.isSingle()) {
             pip.showSplit();
             enableSwipe(true);
