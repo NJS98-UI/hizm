@@ -96,24 +96,62 @@ public final class SlotAutoMount {
         }
     }
 
+    /** 落地复查：到点看前台是不是桌面，不是就再来一轮（最多 MAX_HOME_TRIES 轮）。 */
+    private static final long HOME_VERIFY_MS = 1600;
+    private static final int MAX_HOME_TRIES = 3;
+
+    /**
+     * 回桌面（用户要求 1：必须回到海鸥桌面主页）：
+     *  · 主路：无障碍豁免通道直接拉 HomeActivity 组件 —— GLOBAL_ACTION_HOME 回的
+     *    是「系统默认桌面」，车机默认桌面不是海鸥时就回错地方；
+     *  · 无障碍不在 → HomeActivity 直启兜底（本应用前台在位时不受后台启动限制）；
+     *  · 落地复查：HOME_VERIFY_MS 后查前台，还不是海鸥就再拉（最多 3 轮），
+     *    兜住「拉起被 ROM 拦掉/应用抢前台慢」的情况。
+     */
     private static void goHomeAndArm(Context app, String pkg) {
+        goHomeOnce(app, pkg, 0);
+    }
+
+    private static void goHomeOnce(Context app, String pkg, int attempt) {
         try {
-            // 回桌面主路：无障碍 GLOBAL_ACTION_HOME（等效 HOME 键，悬浮桌面 a11y 常开）；
-            // 兜底：直接拉 HomeActivity（悬浮窗在位的应用多数 ROM 放行后台启动）
-            if (!KeyMapService.goHome()) {
+            boolean kicked = false;
+            if (KeyMapService.isConnected()) {
+                // 豁免通道拉海鸥主页组件（确定性目标，不赌默认桌面设置）
+                Intent home = new Intent(app, HomeActivity.class)
+                        .setAction(Intent.ACTION_MAIN)
+                        .addCategory(Intent.CATEGORY_HOME)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                                | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+                KeyMapService.launchGlobal(home);
+                kicked = true;
+            } else {
                 try {
                     app.startActivity(new Intent(app, HomeActivity.class)
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                                     | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
+                    kicked = true;
                 } catch (Throwable t) {
                     Log.w(TAG, "回桌面兜底失败: " + t.getMessage());
                 }
             }
-            // 重挂 + showmap 由 onForegroundChanged → ensure 链路自然发生；
-            // 这里补一拍 ensure 兜底（冷启动时服务可能还没被拉起）
+            // 落地复查 + 重试（拦掉拉起被拦/抢前台慢的情况）
+            if (kicked && attempt < MAX_HOME_TRIES - 1) {
+                UI.postDelayed(() -> {
+                    String fg = KeyMapService.fgPackage();
+                    if (fg != null && !fg.equals(app.getPackageName())) {
+                        Log.i(TAG, "回桌面未落地（前台 " + fg + "），重试 " + (attempt + 1));
+                        goHomeOnce(app, pkg, attempt + 1);
+                        return;
+                    }
+                    FloatSlotsService.ensure(app);
+                    try { CrumbLog.crumb("auto mount armed: " + pkg); } catch (Throwable ignored) {}
+                    Log.i(TAG, "已回桌面待挂: " + pkg);
+                }, HOME_VERIFY_MS);
+                return;
+            }
             FloatSlotsService.ensure(app);
             try { CrumbLog.crumb("auto mount armed: " + pkg); } catch (Throwable ignored) {}
-            Log.i(TAG, "回桌面待挂: " + pkg);
+            Log.i(TAG, "回桌面待挂(末轮): " + pkg);
         } catch (Throwable t) {
             Log.w(TAG, "goHomeAndArm: " + t.getMessage());
         }

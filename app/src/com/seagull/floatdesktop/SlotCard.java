@@ -305,7 +305,9 @@ public class SlotCard extends View implements
     /**
      * 沉浸让位统一入口（星环 floated ACK 驱动）：应用真界面已盖进本槽矩形 ——
      * 卡身完全画空（用户要求 2：小组件不显示），禁 bump/raise 重挂（重挂会把
-     * 应用界面撕一帧 + 按着的触摸流被吃掉），转穿透档把触摸还给应用界面。
+     * 应用界面撕一帧 + 按着的触摸流被吃掉），主窗转穿透档把触摸还给应用界面。
+     * 同时挂一个小把手 pill（可交互）：穿透主窗收不到任何触摸，换应用/拉起
+     * 的入口全在把手上（长按 600ms 换应用 / 单击拉起）。
      * 同态直接返回，避免 refreshMapRect 连发时反复切 flags 闪屏。
      */
     private void setLive(boolean on) {
@@ -317,13 +319,115 @@ public class SlotCard extends View implements
                     : FloatHost.MODE_TAPPABLE);
         } catch (Throwable ignored) {
         }
+        if (on) {
+            ensureHandle();
+            // attach 会清免疫标记，把手的免疫要在挂完之后立（防 bump 重挂闪烁）
+            try { FloatHost.setImmune(handleKey(slot), true); } catch (Throwable ignored) {}
+        } else {
+            dropHandle();
+        }
         postInvalidate();
     }
+
+    /* ---------------- 让位态把手 pill（穿透主窗的交互入口） ---------------- */
+
+    private View handleWin;
+
+    private static String handleKey(int slot) { return "slot" + slot + "-handle"; }
+
+    /** 让位态交互把手：贴矩形底部中间的小条，可交互（单击拉起 / 长按换应用）。 */
+    private void ensureHandle() {
+        if (handleWin != null) return;
+        try {
+            Context c = getContext();
+            android.widget.TextView h = new android.widget.TextView(c);
+            h.setText("▶ " + null2dash(label));
+            h.setTextColor(0xFFFFFFFF);
+            h.setTextSize(12);
+            h.setGravity(android.view.Gravity.CENTER);
+            h.setBackground(new android.graphics.drawable.GradientDrawable() {{
+                setColor(0x66000000);
+                setCornerRadius(dp(17));
+            }});
+            final int hk = slot;
+            h.setOnTouchListener((v, ev) -> {
+                switch (ev.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downX = ev.getRawX();
+                        downY = ev.getRawY();
+                        // 把手自己的 bump 也可能摘窗吃手指，同样压住
+                        FloatHost.holdBump(handleKey(slot), 4000);
+                        rebinding = false;
+                        postDelayed(REBIND_CHECK, 600);
+                        return true;
+                    case MotionEvent.ACTION_MOVE:
+                        if (Math.hypot(ev.getRawX() - downX, ev.getRawY() - downY) > dp(12)) {
+                            removeCallbacks(REBIND_CHECK);
+                        }
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                        removeCallbacks(REBIND_CHECK);
+                        if (!rebinding) AppLaunch.launch(c, pkg);   // 单击拉起应用
+                        return true;
+                    case MotionEvent.ACTION_CANCEL:
+                        removeCallbacks(REBIND_CHECK);
+                        return true;
+                    default:
+                        return true;
+                }
+            });
+            // 把手尺寸/位置：贴矩形底部中间；画布没量出来时退主窗矩形
+            int fw, fh;
+            int[] r = PipBoard.SLOT_RECT[slot - 1];
+            if (r != null && r[2] > 0 && r[3] > 0) {
+                fx0 = r[0]; fy0 = r[1]; fw = r[2]; fh = r[3];
+            } else {
+                WindowManager.LayoutParams lp0 = FloatHost.params("slot" + slot);
+                if (lp0 == null) return;
+                fx0 = lp0.x; fy0 = lp0.y; fw = lp0.width; fh = lp0.height;
+            }
+            int hw = handleW(), hh = handleH();
+            WindowManager.LayoutParams lp = FloatHost.lp(hw, hh, FloatHost.MODE_TAPPABLE);
+            lp.x = Math.max(0, fx0 + (fw - hw) / 2);
+            lp.y = Math.max(0, fy0 + fh - hh - dp(8));
+            if (FloatHost.attach(c, h, lp, handleKey(slot), null)) {
+                handleWin = h;
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void dropHandle() {
+        if (handleWin == null) return;
+        FloatHost.detach(handleKey(slot));
+        handleWin = null;
+    }
+
+    private int handleW() { return dp(132); }
+    private int handleH() { return dp(34); }
+
+    /** 把手定位用的矩形原点（ensureHandle 现场取）。 */
+    private int fx0, fy0;
 
     /** 窗口位置变化后（拖完/raise 后）重发 showmap 跟随新矩形。 */
     public void refreshMapRect() {
         // 贴框模式：矩形变化直接 show 新矩形（高德原窗重定位），不必 close 再开
         postDelayed(this::raiseMapIfAny, 60);
+        // 让位态把手跟随新矩形（贴底部中间）
+        if (live && handleWin != null) {
+            postDelayed(() -> {
+                try {
+                    int[] r = PipBoard.SLOT_RECT[slot - 1];
+                    if (r == null || r[2] <= 0) return;
+                    int hw = handleW(), hh = handleH();
+                    FloatHost.updateRect(getContext(), handleKey(slot),
+                            r[0] + Math.max(0, (r[2] - hw) / 2),
+                            r[1] + Math.max(0, r[3] - hh - dp(8)),
+                            hw, hh);
+                } catch (Throwable ignored) {
+                }
+            }, 80);
+        }
     }
 
     /* ---------------- 渲染 ---------------- */
@@ -466,6 +570,8 @@ public class SlotCard extends View implements
                 downAt = System.currentTimeMillis();
                 closing = false;
                 rebinding = false;
+                // 手指在位：bump 重挂全程禁行（重挂摘窗 = 手指的 DOWN 随窗消失）
+                FloatHost.holdBump("slot" + slot, 4000);
                 // 长按计时器：手指按住不动收不到 MOVE，必须计时判定（600ms 未超 slop → 换应用）
                 postDelayed(REBIND_CHECK, 600);
                 return true;
@@ -558,6 +664,7 @@ public class SlotCard extends View implements
     /** 卡片销毁：摘数据订阅（纪律同 NavCard/Lyrics sink）。 */
     public void recycle() {
         try {
+            dropHandle();
             if (type == TYPE_NAV) {
                 AmapNavClient.get(getContext()).removeListener(this);
                 NavInfoReceiver.removeSink(this);

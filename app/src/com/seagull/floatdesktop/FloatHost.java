@@ -74,6 +74,15 @@ public final class FloatHost {
         IMMUNE.clear();
     }
 
+    /** 触摸保持期：窗口被手指按住时 bump 一律跳过（400/1600/3200ms 重挂会把
+     *  按着的手指摘掉 —— 长按换应用失灵的直接根因）。key → 截止时刻。 */
+    private static final Map<String, Long> HOLD_UNTIL = new HashMap<>();
+
+    /** 手指按下时调：此后 ms 毫秒内该 key 的 bump 全部跳过。 */
+    public static void holdBump(String key, long ms) {
+        HOLD_UNTIL.put(key, System.currentTimeMillis() + ms);
+    }
+
     private static class Entry {
         Context ctx;
         View view;
@@ -180,6 +189,7 @@ public final class FloatHost {
 
     /** 摘窗（不抛、不记失败——主动隐藏走这里）。 */
     public static synchronized void detach(String key) {
+        HOLD_UNTIL.remove(key);
         Entry e = LIVE.remove(key);
         if (e == null) return;
         try {
@@ -211,6 +221,9 @@ public final class FloatHost {
                 // 让位态窗口绝不重挂：应用真界面在位时 bump 会把它撕一帧，
                 // 还会吃掉按在卡上的手指（长按失灵的根因）
                 if (!isAttached(k) || IMMUNE.contains(k)) return;
+                // 手指按住期间跳过本轮：重挂摘窗 = 手指的 DOWN 随窗消失
+                Long until = HOLD_UNTIL.get(k);
+                if (until != null && System.currentTimeMillis() < until) return;
                 raise(k);
             }, BUMP_DELAYS[i]);
         }
