@@ -232,15 +232,18 @@ public class SlotCard extends View implements
      * 高德/注入版窗口本身是直角的，圆角由这层遮罩画出来。
      */
     private void goLiveOverlay() {
-        mapLive = true;
-        postInvalidate();
-        Context c = getContext();
-        int[] r = PipBoard.SLOT_RECT[slot - 1];
-        if (r != null && r[2] > 0 && r[3] > 0) {
-            FloatHost.updateRect(c, "slot" + slot, r[0], r[1], r[2], r[3]);
+        try {
+            mapLive = true;
+            postInvalidate();
+            Context c = getContext();
+            int[] r = PipBoard.SLOT_RECT[slot - 1];
+            if (r != null && r[2] > 0 && r[3] > 0) {
+                FloatHost.updateRect(c, "slot" + slot, r[0], r[1], r[2], r[3]);
+            }
+            FloatHost.updateFlags("slot" + slot, FloatHost.MODE_THROUGH);
+            FloatHost.raise("slot" + slot);
+        } catch (Throwable ignored) {
         }
-        FloatHost.updateFlags("slot" + slot, FloatHost.MODE_THROUGH);
-        FloatHost.raise("slot" + slot);
     }
 
     /** 窗口位置变化后（拖完/raise 后）重发 showmap 跟随新矩形。 */
@@ -262,25 +265,30 @@ public class SlotCard extends View implements
         // 终版定案（隐藏而不是去掉）：把手/数据卡一概不画。
         // 唯一保留的渲染 = mapLive 圆角遮罩：高德/注入版窗口本身直角，
         // 圆角由本窗（穿透层，压在真界面之上）画出来 —— 四角月牙 + 描边。
-        if (!mapLive) return;
-        int w = getWidth(), h = getHeight();
-        float r = dp(16);
-        // 四角月牙 = 直角矩形 - 圆角矩形（Path.Op.DIFFERENCE），填充桌面底色
-        Path outer = new Path();
-        outer.addRect(0, 0, w, h, Path.Direction.CW);
-        Path inner = new Path();
-        inner.addRoundRect(new RectF(0, 0, w, h), r, r, Path.Direction.CW);
-        outer.op(inner, Path.Op.DIFFERENCE);
-        Paint m = new Paint(Paint.ANTI_ALIAS_FLAG);
-        m.setColor(0xFF000000);
-        cv.drawPath(outer, m);
-        // 圆角描边（淡白）
-        Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
-        stroke.setStyle(Paint.Style.STROKE);
-        stroke.setStrokeWidth(dp(1.5f));
-        stroke.setColor(0x55FFFFFF);
-        cv.drawRoundRect(new RectF(dp(0.75f), dp(0.75f), w - dp(0.75f), h - dp(0.75f)),
-                r, r, stroke);
+        // 绘制线程任何异常=桌面闪退，全路径兜死。
+        try {
+            if (!mapLive) return;
+            int w = getWidth(), h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            float r = dp(16);
+            // 四角月牙 = 直角矩形 - 圆角矩形（Path.Op.DIFFERENCE），填充桌面底色
+            Path outer = new Path();
+            outer.addRect(0, 0, w, h, Path.Direction.CW);
+            Path inner = new Path();
+            inner.addRoundRect(new RectF(0, 0, w, h), r, r, Path.Direction.CW);
+            outer.op(inner, Path.Op.DIFFERENCE);
+            Paint m = new Paint(Paint.ANTI_ALIAS_FLAG);
+            m.setColor(0xFF000000);
+            cv.drawPath(outer, m);
+            // 圆角描边（淡白）
+            Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+            stroke.setStyle(Paint.Style.STROKE);
+            stroke.setStrokeWidth(dp(1.5f));
+            stroke.setColor(0x55FFFFFF);
+            cv.drawRoundRect(new RectF(dp(0.75f), dp(0.75f), w - dp(0.75f), h - dp(0.75f)),
+                    r, r, stroke);
+        } catch (Throwable ignored) {
+        }
     }
 
     /**
