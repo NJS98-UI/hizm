@@ -55,6 +55,14 @@ public class SlotCard extends View implements
         return pkg.startsWith("com.baidu.naviauto");
     }
 
+    /** 自悬浮注入版应用（星环协议：海鸥双通道指挥 + ACK 让位）。
+     *  走「满框卡 → showmap → ACK 让位」链，与星环注入版同路 —— 不进 isLiveApp。 */
+    public static boolean isInjectApp(String pkg) {
+        return pkg != null && (pkg.startsWith("com.lladlam.melox.android")
+                || pkg.startsWith("com.lxnetease.music")
+                || pkg.startsWith("com.md3music.md3music"));
+    }
+
     /** 卡片默认尺寸（px，构建时按密度算）。 */
     public static int cardW(Context c) { return dp(c, 300); }
     public static int cardH(Context c) { return dp(c, 112); }

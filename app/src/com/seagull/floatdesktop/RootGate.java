@@ -40,11 +40,15 @@ public final class RootGate {
             "com.duoduo.child.storyhd",      // 儿歌多多HD悬浮版
             "com.baidu.naviauto",            // 百度地图车机悬浮版（飞屏）
             "com.lladlam.melox.android",     // MeloX 横屏悬浮版（自构建，星环协议注入）
+            "com.lxnetease.music.mobile",    // LXNM 洛雪网易云悬浮版（自构建，星环协议注入）
+            "com.md3music.md3music",         // MD3Music 酷狗概念悬浮版（自构建，星环协议注入）
     };
 
-    /** 精确名单之外的「前缀授权」包：MeloX debug 构建带 .dev 后缀，前缀覆盖。 */
+    /** 精确名单之外的「前缀授权」包：MeloX/LXNM debug 构建带 .dev 后缀，前缀覆盖。 */
     private static final String[] LIVE_APP_PREFIXES = {
             "com.lladlam.melox.android",
+            "com.lxnetease.music",
+            "com.md3music.md3music",         // MD3 debug/tv flavor 后缀覆盖
     };
 
     private static boolean liveAppMatched(String p) {

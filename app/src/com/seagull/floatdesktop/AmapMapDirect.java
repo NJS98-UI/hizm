@@ -67,6 +67,18 @@ public final class AmapMapDirect {
         show(ctx, null, x, y, w, h);
     }
 
+    /** 直投协议 action：自悬浮应用注册的 exported 服务（binder 解冻通道）。
+     *  通道 action 按应用族区分，全部带同名参数（x/y/w/h 右下角语义，close=1 关闭）：
+     *  com.melox.carfloat.FLOAT  → MeloX 系（com.lladlam.melox.*）
+     *  com.lxnm.carfloat.FLOAT   → LXNM 系（com.lxnetease.music.*） */
+    public static String floatSvcAction(String pkg) {
+        if (pkg != null && pkg.startsWith("com.lxnetease.music")) return "com.lxnm.carfloat.FLOAT";
+        if (pkg != null && pkg.startsWith("com.md3music.md3music")) return "com.md3.carfloat.FLOAT";
+        return ACTION_FLOAT_SVC;
+    }
+
+    private static final String ACTION_FLOAT_SVC = "com.melox.carfloat.FLOAT";
+
     public static void show(Context ctx, String boundPkg, int x, int y, int w, int h) {
         if (w <= 0 || h <= 0) return;
         // 悬浮注入版适配（星环悬浮补丁协议）：非高德包名 = 直发给它 —— 注入版应用
@@ -76,6 +88,22 @@ public final class AmapMapDirect {
             Log.w(TAG, "showmap 跳过：没有已安装的高德车机版");
             return;
         }
+        LAST_SHOW_PKG = pkg;       // ACK 无包名，靠「最近发过谁」关联回来
+        LAST_SHOW_AT = System.currentTimeMillis();
+        // 通道1（MeloX 系自悬浮）：startService 直投 —— binder 调用强制解冻 greezer
+        // 冻结的进程（THAW reason: check_binder），服务 onStartCommand 直接带矩形挂窗。
+        // 广播通道对冻结进程必被 Greezer Denial SKIPPED（实测 mediaPlayback FGS 也拦不住冻）。
+        try {
+            Intent svc = new Intent(floatSvcAction(pkg)).setPackage(pkg);
+            svc.putExtra("x", x).putExtra("y", y)
+               .putExtra("w", x + w).putExtra("h", y + h);   // 猴哥语义：右下角坐标
+            ctx.startService(svc);
+            Log.i(TAG, "float-svc -> " + pkg + " rect(" + x + "," + y + "," + (x + w) + "," + (y + h) + ")");
+        } catch (Throwable t) {
+            // 无此服务 = 星环老注入版/高德，走广播；前台限制抛异常也走广播兜底
+            Log.i(TAG, "float-svc 不可用（广播兜底）: " + t.getMessage());
+        }
+        // 通道2（星环注入版 + 兜底）：定向广播
         try {
             Intent it = new Intent(ACTION_SHOW);
             it.setPackage(pkg);
@@ -85,8 +113,6 @@ public final class AmapMapDirect {
             it.putExtra("h", y + h);   // 猴哥协议：h=右下角 y（bottom），不是高度
             it.putExtra("dpi", 0);     // 0 = 不强制 DPI
             ctx.sendBroadcast(it);
-            LAST_SHOW_PKG = pkg;       // ACK 无包名，靠「最近发过谁」关联回来
-            LAST_SHOW_AT = System.currentTimeMillis();
             Log.i(TAG, "showmap -> " + pkg + " rect(" + x + "," + y + "," + (x + w) + "," + (y + h) + ")");
         } catch (Throwable t) {
             Log.w(TAG, "showmap 失败: " + t.getMessage());
@@ -101,6 +127,13 @@ public final class AmapMapDirect {
     public static void close(Context ctx, String boundPkg) {
         String pkg = isCarAmap(boundPkg) ? targetPkg(ctx, boundPkg) : boundPkg;
         if (pkg == null || pkg.isEmpty()) return;
+        // 通道1：直投 close（解冻 + 服务内还原），见 show() 注释
+        try {
+            Intent svc = new Intent(floatSvcAction(pkg)).setPackage(pkg);
+            svc.putExtra("close", true);
+            ctx.startService(svc);
+        } catch (Throwable ignored) { }
+        // 通道2：广播兜底
         try {
             Intent it = new Intent(ACTION_CLOSE);
             it.setPackage(pkg);
