@@ -186,6 +186,30 @@ bash app/build.sh
 
 ---
 
+## 5b. 自悬浮应用族扩展实录（LXNM / MD3Music，2026-11-01）
+
+星环协议从「MeloX 一家」扩展成「应用族」——新增应用只需三处接入，全部收在 `AmapMapDirect`：
+
+### 冻结穿透双通道（无 root 核心突破）
+- 实测定律：HyperOS greezer 连 mediaPlayback FGS 进程都冻（pid 反复进 Frozen 名单），
+  广播 showmap 直接 `Greezer Denial ... SKIPPED`；但 **binder 调用强制解冻**（THAW reason: check_binder）
+- 主通道 = `startService`（带矩形 extras，x/y/w/h 猴哥右下角语义）→ 目标 app 的 exported
+  服务 onStartCommand 里直接挂窗；广播降级为星环老注入版兼容通道
+- ACK 关联不变：直投/广播都写 LAST_SHOW_PKG，回包靠「3 秒内最近 showmap 的包」认领
+
+### 新应用接入清单（照抄即可）
+1. 应用侧：`CarFloatHook.kt`（协议+摘窗）+ `CarFloatKeepService.kt`（FGS 载体+直投接收）+
+   manifest 服务声明（action 自定义，如 `com.md3.carfloat.FLOAT`）+ MainActivity onCreate 调 install
+2. 海鸥侧：`RootGate` 名单/前缀 + `AmapMapDirect.floatSvcAction` 包名族映射 + `SlotCard.isInjectApp`
+3. Flutter 应用特有：FlutterView 摘窗后引擎 Surface 不自动重建——`detachFromFlutterEngine()`
+   + `attachToFlutterEngine()` 强制重挂（悬浮与还原两条路径都要），否则黑屏
+
+### 版本
+- 应用侧版本随各自 fork tag（LXNM v1.8.87 / MD3Music v6.2.3+）
+- 海鸥桌面：1.0.9fafa92 起
+
+---
+
 ## 6. 已知限制
 
 - **应用真界面窗口四角是直角**：窗口归应用自己开，广播只能指挥位置/大小，指挥不了形状。圆角只能海鸥自己画的层做（应用窗改不了）。
