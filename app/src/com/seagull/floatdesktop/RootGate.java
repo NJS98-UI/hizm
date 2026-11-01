@@ -23,7 +23,11 @@ public final class RootGate {
     private static final String PREF = "rootgate";
     private static final String KEY_VER = "granted_ver";
     /** 授权集版本：命令列表变更时 +1，触发已刷机用户重跑。 */
-    private static final int GRANT_VER = 1;
+    private static final int GRANT_VER = 2;
+    /** 悬浮版应用名单（SlotCard.isLiveApp 同源）：root 授权时顺带给它们开悬浮权限。 */
+    private static final String[] LIVE_APP_PKGS = {
+            "cn.toside.music.mobile", "com.netease.cloudmusic.iot"
+    };
 
     private RootGate() {}
 
@@ -101,7 +105,14 @@ public final class RootGate {
         // 9) 无障碍服务追加写（需要读当前值拼接，单独处理）
         grantA11y(ctx);
 
-        // 10) 唤醒锁持有（KeepAliveService 常驻配合，保活第二层）
+        // 10) 悬浮版应用（LX 音乐/网易云 iot 车机悬浮版等）：顺带给它们开悬浮窗
+        //     权限 —— 绑定即拉起后应用要自己挂悬浮界面，缺这一步应用界面出不来
+        for (String lp : LIVE_APP_PKGS) {
+            String out = Caps.exec("appops set " + lp + " SYSTEM_ALERT_WINDOW allow");
+            Log.i(TAG, (out == null ? "✗" : "✓") + " appops set " + lp + " SYSTEM_ALERT_WINDOW allow");
+        }
+
+        // 11) 唤醒锁持有（KeepAliveService 常驻配合，保活第二层）
         Caps.exec("svc power stayon true");
     }
 
