@@ -131,11 +131,15 @@ public class FloatSlotsService extends Service implements SlotCard.Listener {
             card.refreshMapRect();   // 真画面矩形 = 画布矩形（把手无真画面）
         }
         // 注入版应用（星环补丁）需要应用进程活着才能摘界面悬浮 ——
-        // 绑定后自动拉起一次（高德不动：它有自己的 showmap 开窗协议）
+        // 不自动拉起（用户定案：进桌面就拉应用太打扰）：像高德一样，用户自己
+        // 打开一次该应用，回桌面 showmap 自然把界面悬浮进画框。只在「新绑定/
+        // 换绑」时提示一次（未变重挂在 mount 头部已 return，不会重复提示）。
         if (ok && !AmapMapDirect.isCarAmap(pkg)) {
-            UI.postDelayed(() -> {
-                try { AppLaunch.launch(this, pkg); } catch (Throwable ignored) {}
-            }, 600);
+            try {
+                android.widget.Toast.makeText(this,
+                        pkg + " 已绑定：打开一次它，回桌面界面自动悬浮进画框",
+                        android.widget.Toast.LENGTH_LONG).show();
+            } catch (Throwable ignored) {}
         }
     }
 
