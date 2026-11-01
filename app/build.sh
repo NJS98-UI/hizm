@@ -58,9 +58,12 @@ echo "== 1/7 编译资源 =="
 aapt2 compile --dir "$P/res" -o "$RESC/res.zip"
 
 echo "== 2/7 链接资源 + 生成 R.java =="
+# LSPosed 拆除后 assets 目录已不存在；存在才带 -A（动态兜底）
+A_ARGS=""
+[ -d "$P/assets" ] && A_ARGS="-A $P/assets"
 aapt2 link -o "$OUT/base-$STAMP.apk" \
   -I "$ANDROID_JAR" \
-  -A "$P/assets" \
+  $A_ARGS \
   --manifest "$P/AndroidManifest.xml" \
   -R "$RESC/res.zip" \
   --java "$GEN" \
