@@ -22,7 +22,8 @@ import android.view.WindowManager;
  * 纪律：只有信息没有复杂控件；数据空态如实显示；正文不进 logcat。
  */
 public class SlotCard extends View implements
-        AmapNavClient.Listener, NavInfoReceiver.Listener, Lyrics.Sink {
+        AmapNavClient.Listener, NavInfoReceiver.Listener, Lyrics.Sink,
+        AmapMapDirect.AckListener {
 
     public static final int TYPE_NAV = 0;
     public static final int TYPE_MEDIA = 1;
@@ -128,6 +129,11 @@ public class SlotCard extends View implements
             Lyrics.addSink(this);
             Lyrics.start(c);
         }
+        /* 注入版应用 ACK（星环悬浮补丁）：showmap 探测后应用回了 floated 就真界面让位 */
+        if (!SlotCard.isLiveApp(pkg)) {
+            AmapMapDirect.registerAck(c);
+            AmapMapDirect.addAckListener(this);
+        }
     }
 
     public String boundPkg() { return pkg; }
@@ -157,20 +163,26 @@ public class SlotCard extends View implements
         super.onDetachedFromWindow();
     }
 
-    /** 高德真画面（P3）：槽卡矩形跟随（任意槽 + 车机版高德/酷我 + 真画面开关默认开）。 */
+    /** 高德真画面 / 注入版应用真界面（P3+星环补丁）：矩形跟随（任意槽）。 */
     private void raiseMapIfAny() {
         Context c = getContext();
         try {
-            LauncherModel m = new LauncherModel(c, false);
-            if (m.slotMapDirect && AmapMapDirect.placeable(pkg)) {
-                WindowManager.LayoutParams lp = FloatHost.params("slot" + slot);
-                if (lp != null) {
+            WindowManager.LayoutParams lp = FloatHost.params("slot" + slot);
+            if (lp == null) return;
+            if (AmapMapDirect.isCarAmap(pkg)) {
+                // 高德系：真画面开关（默认开）直接判定 —— 高德不发 ACK
+                LauncherModel m = new LauncherModel(c, false);
+                if (m.slotMapDirect) {
                     AmapMapDirect.show(c, pkg, lp.x, lp.y, lp.width, lp.height);
                     mapLive = true;
                     postInvalidate();
-                    return;
                 }
+                return;
             }
+            if (SlotCard.isLiveApp(pkg)) return;   // 自带悬浮的应用走把手模式，不发 showmap
+            // 其他应用：showmap 探测（星环注入版响应并把界面挂进矩形，回 ACK；
+            // 未注入应用无视广播）—— mapLive 等 ACK 才置位，没回就照旧画数据卡
+            AmapMapDirect.show(c, pkg, lp.x, lp.y, lp.width, lp.height);
         } catch (Throwable ignored) {
         }
     }
@@ -400,7 +412,16 @@ public class SlotCard extends View implements
             } else if (type == TYPE_MEDIA) {
                 Lyrics.removeSink(this);
             }
+            AmapMapDirect.removeAckListener(this);
         } catch (Throwable ignored) {
+        }
+    }
+
+    /** 注入版应用回了 floated ACK：它已把整个界面挂进本槽矩形 —— 槽卡让位只画描边。 */
+    @Override public void onFloatAck(String ackPkg) {
+        if (ackPkg != null && ackPkg.equals(pkg) && !mapLive) {
+            mapLive = true;
+            postInvalidate();
         }
     }
 

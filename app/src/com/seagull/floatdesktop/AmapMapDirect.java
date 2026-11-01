@@ -34,10 +34,9 @@ public final class AmapMapDirect {
         return pkg != null && pkg.startsWith("com.autonavi.amapauto");
     }
 
-    /** 可摆放的包：车机版高德系 + 酷我系（真画面/数据卡）。 */
+    /** 可摆放的包：车机版高德系 + 酷我系（真画面/数据卡）+ 任意包（showmap 探测，未注入应用无视广播无害）。 */
     public static boolean placeable(String pkg) {
-        if (pkg == null || pkg.isEmpty()) return false;
-        return isCarAmap(pkg) || pkg.startsWith("cn.kuwo.");
+        return pkg != null && !pkg.isEmpty();
     }
 
     /**
@@ -70,7 +69,9 @@ public final class AmapMapDirect {
 
     public static void show(Context ctx, String boundPkg, int x, int y, int w, int h) {
         if (w <= 0 || h <= 0) return;
-        String pkg = targetPkg(ctx, boundPkg);
+        // 悬浮注入版适配（星环悬浮补丁协议）：非高德包名 = 直发给它 —— 注入版应用
+        // 收 showmap 把自己整个界面挂进矩形；没注入的应用收不到广播，无害。
+        String pkg = isCarAmap(boundPkg) ? targetPkg(ctx, boundPkg) : boundPkg;
         if (pkg == null) {
             Log.w(TAG, "showmap 跳过：没有已安装的高德车机版");
             return;
@@ -84,20 +85,22 @@ public final class AmapMapDirect {
             it.putExtra("h", y + h);   // 猴哥协议：h=右下角 y（bottom），不是高度
             it.putExtra("dpi", 0);     // 0 = 不强制 DPI
             ctx.sendBroadcast(it);
+            LAST_SHOW_PKG = pkg;       // ACK 无包名，靠「最近发过谁」关联回来
+            LAST_SHOW_AT = System.currentTimeMillis();
             Log.i(TAG, "showmap -> " + pkg + " rect(" + x + "," + y + "," + (x + w) + "," + (y + h) + ")");
         } catch (Throwable t) {
             Log.w(TAG, "showmap 失败: " + t.getMessage());
         }
     }
 
-    /** 收回地图窗（高德回全屏）。绑定了具体高德就指挥它，否则探测。 */
+    /** 收回地图窗（高德回全屏 / 注入版应用界面塞回原窗口）。绑定了具体包就指挥它，否则探测高德。 */
     public static void close(Context ctx) {
         close(ctx, null);
     }
 
     public static void close(Context ctx, String boundPkg) {
-        String pkg = targetPkg(ctx, boundPkg);
-        if (pkg == null) return;
+        String pkg = isCarAmap(boundPkg) ? targetPkg(ctx, boundPkg) : boundPkg;
+        if (pkg == null || pkg.isEmpty()) return;
         try {
             Intent it = new Intent(ACTION_CLOSE);
             it.setPackage(pkg);
@@ -105,6 +108,66 @@ public final class AmapMapDirect {
             Log.i(TAG, "closemap -> " + pkg);
         } catch (Throwable t) {
             Log.w(TAG, "closemap 失败: " + t.getMessage());
+        }
+    }
+
+    /* ---------------- 注入版应用 ACK（星环悬浮补丁协议） ---------------- */
+
+    /** 注入版应用成功悬浮后发的确认广播；拿不到界面发 noview。 */
+    public static final String ACTION_ACK = "cn.kuwo.plus.floated";
+    public static final String ACTION_NOVIEW = "cn.kuwo.plus.noview";
+
+    private static volatile String LAST_SHOW_PKG;
+    private static volatile long LAST_SHOW_AT;
+
+    public interface AckListener {
+        void onFloatAck(String pkg);
+    }
+
+    private static final java.util.concurrent.CopyOnWriteArrayList<AckListener> ACKS =
+            new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    public static void addAckListener(AckListener l) { ACKS.addIfAbsent(l); }
+
+    public static void removeAckListener(AckListener l) { ACKS.remove(l); }
+
+    private static android.content.BroadcastReceiver ackRx;
+
+    /**
+     * ACK 接收（主线程分发）。ACK 广播不带包名 —— 用「3 秒内最近 showmap 的包」关联。
+     * 进程级注册一次；未注入应用从不 ACK，监听零成本。
+     */
+    public static void registerAck(Context ctx) {
+        if (ackRx != null) return;
+        ackRx = new android.content.BroadcastReceiver() {
+            @Override public void onReceive(Context c, Intent i) {
+                String pkg = LAST_SHOW_PKG;
+                long at = LAST_SHOW_AT;
+                if (pkg == null || System.currentTimeMillis() - at > 3000) return;
+                final String p = pkg;
+                boolean ok = ACTION_ACK.equals(i.getAction());
+                Log.i(TAG, (ok ? "floated" : "noview") + " ack -> " + p);
+                for (AckListener l : ACKS) {
+                    try {
+                        if (ok) l.onFloatAck(p);
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+        };
+        android.content.IntentFilter f = new android.content.IntentFilter();
+        f.addAction(ACTION_ACK);
+        f.addAction(ACTION_NOVIEW);
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                ctx.getApplicationContext().registerReceiver(ackRx, f,
+                        android.content.Context.RECEIVER_EXPORTED);
+            } else {
+                ctx.getApplicationContext().registerReceiver(ackRx, f);
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "ACK 接收器注册失败: " + t.getMessage());
+            ackRx = null;
         }
     }
 }

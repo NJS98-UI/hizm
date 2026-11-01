@@ -136,13 +136,14 @@ public class FloatSlotsService extends Service implements SlotCard.Listener {
     @Override
     public void onSlotClosed(int slot) {
         LauncherModel m = new LauncherModel(this, true);
+        String oldPkg = slot == 1 ? m.slotPkg1 : m.slotPkg2;
         if (slot == 1) m.slotPkg1 = null; else m.slotPkg2 = null;
         m.save();
         // 悬浮桌面改造：画布绑定同步清（画布回空态、选择器一致；槽 1 顺带触发导航信源重仲裁）
         PipBoard.savePkg(this, slot, "");
         release(slot == 1 ? card1 : card2);
         if (slot == 1) card1 = null; else card2 = null;
-        if (slot == 1) AmapMapDirect.close(this);   // 高德真画面收回
+        AmapMapDirect.close(this, oldPkg);   // 高德真画面/注入版应用界面收回
         FloatHost.detach("slot" + slot);
         rebuild();   // 可能两槽全空 → stopSelf
     }
@@ -209,7 +210,8 @@ public class FloatSlotsService extends Service implements SlotCard.Listener {
             svc.card2 = null;
             FloatHost.detach("slot1");
             FloatHost.detach("slot2");
-            if (m.slotMapDirect) AmapMapDirect.close(ctx);
+            AmapMapDirect.close(ctx, m.slotPkg1);   // 高德真画面/注入版界面收起
+            AmapMapDirect.close(ctx, m.slotPkg2);
         } catch (Throwable t) {
             Log.w(TAG, "hideForPicker: " + t.getMessage());
         }
@@ -231,7 +233,8 @@ public class FloatSlotsService extends Service implements SlotCard.Listener {
             svc.card2 = null;
             FloatHost.detach("slot1");
             FloatHost.detach("slot2");
-            if (m.slotMapDirect) AmapMapDirect.close(ctx);
+            AmapMapDirect.close(ctx, m.slotPkg1);   // 高德真画面/注入版界面收起（不依赖开关）
+            AmapMapDirect.close(ctx, m.slotPkg2);
         } catch (Throwable t) {
             Log.w(TAG, "leaveHome: " + t.getMessage());
         }
