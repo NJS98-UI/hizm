@@ -42,6 +42,17 @@ public final class RootGate {
             "com.lladlam.melox.android",     // MeloX 横屏悬浮版（自构建，星环协议注入）
     };
 
+    /** 精确名单之外的「前缀授权」包：MeloX debug 构建带 .dev 后缀，前缀覆盖。 */
+    private static final String[] LIVE_APP_PREFIXES = {
+            "com.lladlam.melox.android",
+    };
+
+    private static boolean liveAppMatched(String p) {
+        for (String s : LIVE_APP_PKGS) if (s.equals(p)) return true;
+        for (String pre : LIVE_APP_PREFIXES) if (p.startsWith(pre)) return true;
+        return false;
+    }
+
     private RootGate() {}
 
     /** 是否已（在本版本下）成功授权过。 */
@@ -118,9 +129,19 @@ public final class RootGate {
         // 9) 无障碍服务追加写（需要读当前值拼接，单独处理）
         grantA11y(ctx);
 
-        // 10) 悬浮版应用（LX 音乐/网易云 iot 车机悬浮版等）：顺带给它们开悬浮窗
-        //     权限 —— 绑定即拉起后应用要自己挂悬浮界面，缺这一步应用界面出不来
-        for (String lp : LIVE_APP_PKGS) {
+        // 10) 悬浮版应用（LX 音乐/网易云 iot 车机悬浮版/MeloX 横屏悬浮版等）：
+        //     顺带给它们开悬浮窗权限 —— 自动挂载拉起后应用要自己挂悬浮界面，
+        //     缺这一步 showmap 收到了界面也浮不出来（星环版会回 noview）
+        java.util.LinkedHashSet<String> targets = new java.util.LinkedHashSet<>();
+        targets.addAll(java.util.Arrays.asList(LIVE_APP_PKGS));
+        try {
+            for (android.content.pm.PackageInfo pi :
+                    ctx.getPackageManager().getInstalledPackages(0)) {
+                if (liveAppMatched(pi.packageName)) targets.add(pi.packageName);
+            }
+        } catch (Throwable ignored) {
+        }
+        for (String lp : targets) {
             String out = Caps.exec("appops set " + lp + " SYSTEM_ALERT_WINDOW allow");
             Log.i(TAG, (out == null ? "✗" : "✓") + " appops set " + lp + " SYSTEM_ALERT_WINDOW allow");
         }
