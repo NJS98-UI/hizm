@@ -116,6 +116,14 @@ public class KeyMapService extends AccessibilityService {
     public boolean onUnbind(android.content.Intent intent) {
         INSTANCE = null;
         TouchForward.setAccessibilityInjector(null);   // 服务断开必须摘注入器
+        // 悬浮桌面授权链：无障碍掉线即时告知（回桌面 permChain 会再弹补授权页）
+        CrumbLog.crumb("a11y onUnbind（无障碍掉线）");
+        try {
+            android.widget.Toast.makeText(this,
+                    "海鸥悬浮桌面：无障碍已断开，回桌面可重新授权",
+                    android.widget.Toast.LENGTH_LONG).show();
+        } catch (Throwable ignored) {
+        }
         return super.onUnbind(intent);
     }
 

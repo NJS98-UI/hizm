@@ -185,6 +185,41 @@ public class HomeActivity extends BaseActivity implements AppGridPage.Host {
         }
     }
 
+    /**
+     * 悬浮桌面授权链（用户拍板）：首次打开桌面 → 主动弹授权引导页（悬浮窗/无障碍/
+     * 通知监听/定位 逐项引导 + ADB 脚本）；无障碍曾经开过又掉了（ROM 杀服务/误关）
+     * → 回桌面再弹要求补授权。root 在位由 RootGate 静默授权不弹页。
+     * 一次桌面会话最多自动弹一次，不纠缠；设置页「悬浮权限引导」随时可进。
+     */
+    private boolean permChainShown = false;
+
+    private void permChain() {
+        if (permChainShown) return;
+        try {
+            RootGate.ensureAll(this);   // root 在位：静默补授权（版本幂等）
+            boolean ov = OverlayGate.canReally(this);
+            boolean a11y = OverlayGate.a11yEnabled(this);
+            // 无障碍基线记忆：开着就记「曾经开过」，掉了保留旧值
+            OverlayPermissionActivity.markA11yWasOn(this,
+                    a11y || OverlayPermissionActivity.a11yWasOn(this));
+            if (ov && a11y) {
+                if (!OverlayPermissionActivity.chainDone(this)) {
+                    OverlayPermissionActivity.markChainDone(this);
+                }
+                return;
+            }
+            boolean firstRun = !OverlayPermissionActivity.chainDone(this);
+            boolean a11yDropped = OverlayPermissionActivity.a11yWasOn(this) && !a11y;
+            if (!firstRun && !a11yDropped) return;   // 老用户缺可选权限 → 不打扰
+            permChainShown = true;
+            if (a11yDropped) toast("无障碍已断开，请重新授权");
+            startActivity(new Intent(this, OverlayPermissionActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (Throwable t) {
+            android.util.Log.w("SeagullHome", "授权链失败", t);
+        }
+    }
+
     /** 批次 CI：退后台停动态壁纸（解码器与电池都不陪跑）。 */
     @Override protected void onPause() {
         super.onPause();
@@ -200,6 +235,7 @@ public class HomeActivity extends BaseActivity implements AppGridPage.Host {
 
     @Override protected void onResume() {
         super.onResume();
+        permChain();   // 悬浮桌面授权链：首次弹出 / 无障碍掉线补授权
         // 批次 W3：画中画嵌在桌面里（车联同款 —— Activity 内视图，非悬浮窗）。
         // root 面板点推荐应用后回桌面，这里把 VdPipView 挂到最上层并开始部署；
         // 从前台 Activity 起锚点无 BAL 限制，也不需要悬浮窗授权。

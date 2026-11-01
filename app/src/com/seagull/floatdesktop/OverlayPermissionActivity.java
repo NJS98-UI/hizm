@@ -28,6 +28,32 @@ import android.widget.Toast;
  */
 public class OverlayPermissionActivity extends Activity {
 
+    /* ---------------- 授权链状态（独立 SP，非桌面配置） ---------------- */
+
+    private static android.content.SharedPreferences sp(Context c) {
+        return c.getSharedPreferences("permchain", Context.MODE_PRIVATE);
+    }
+
+    /** 授权链完成标记（HomeActivity 检测到全绿时写；首次链未完成 → 开桌面主动弹本页）。 */
+    public static void markChainDone(Context c) {
+        try { sp(c).edit().putBoolean("done", true).apply(); } catch (Throwable ignored) {
+        }
+    }
+
+    public static boolean chainDone(Context c) {
+        try { return sp(c).getBoolean("done", false); } catch (Throwable t) { return false; }
+    }
+
+    /** 无障碍「曾经开过」记忆 —— 掉线检测的基线（开了又掉 → 回桌面要求补授权）。 */
+    public static void markA11yWasOn(Context c, boolean on) {
+        try { sp(c).edit().putBoolean("a11yWasOn", on).apply(); } catch (Throwable ignored) {
+        }
+    }
+
+    public static boolean a11yWasOn(Context c) {
+        try { return sp(c).getBoolean("a11yWasOn", false); } catch (Throwable t) { return false; }
+    }
+
     private LinearLayout body;
 
     @Override
