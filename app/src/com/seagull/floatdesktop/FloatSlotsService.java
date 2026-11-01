@@ -91,40 +91,32 @@ public class FloatSlotsService extends Service implements SlotCard.Listener {
         if (old != null && pkg.equals(old.boundPkg())) return;   // 未变，不重挂
         release(old);
         SlotCard card = new SlotCard(this, slot, pkg, this);
-        // 悬浮桌面改造（用户要求 1）：悬浮窗尺寸 = 画布槽位矩形（贴框）；
-        // 画布还没量出矩形（桌面还没布局）时退默认卡尺寸，布局回调随后贴框修正
+        // 悬浮桌面改造（终版定案）：槽卡 = 零渲染零触摸的隐形发射器 ——
+        // 把手/导航数据卡/控制条全部不显示（用户：无论什么时候都不要显示，
+        // 只显示悬浮应用界面）。窗口只是 showmap 发射器 + ACK 接收器 +
+        // closemap 载体；交互入口全在画布（单击=全屏打开、长按=换应用）。
+        // 窗口尺寸=画布矩形（贴框），flags=穿透（不挡应用界面触摸）。
         int[] r = PipBoard.SLOT_RECT[slot - 1];
         boolean framed = r != null && r[2] > 0 && r[3] > 0;
-        boolean live = SlotCard.isLiveApp(pkg);
-        int w, h;
-        if (live) {
-            // 悬浮版应用：海鸥只挂一个小把手（应用自己悬浮全画面）
-            w = dp(150);
-            h = dp(40);
-        } else {
-            w = framed ? r[2] : SlotCard.cardW(this);
-            h = framed ? r[3] : SlotCard.cardH(this);
-        }
-        WindowManager.LayoutParams lp = FloatHost.lp(w, h, FloatHost.MODE_TAPPABLE);
-        if (live) {
-            // 把手默认位：画布矩形底部中间（画布没量出来时退屏幕底部中间）
-            int sx = getResources().getDisplayMetrics().widthPixels;
-            int sy = getResources().getDisplayMetrics().heightPixels;
-            int bx = framed ? r[0] + (r[2] - w) / 2 : (sx - w) / 2;
-            int by = framed ? r[1] + r[3] - h - dp(8) : sy - h - dp(60);
-            lp.x = Math.max(0, bx);
-            lp.y = Math.max(0, by);
-        } else if (framed) {
+        int w = framed ? r[2] : SlotCard.cardW(this);
+        int h = framed ? r[3] : SlotCard.cardH(this);
+        WindowManager.LayoutParams lp = FloatHost.lp(w, h, FloatHost.MODE_THROUGH);
+        if (framed) {
             lp.x = r[0];
             lp.y = r[1];
+        } else {
+            int sx = getResources().getDisplayMetrics().widthPixels;
+            int sy = getResources().getDisplayMetrics().heightPixels;
+            lp.x = Math.max(0, (sx - w) / 2);
+            lp.y = Math.max(0, (sy - h) / 2);
         }
         if (slot == 1) card1 = card; else card2 = card;
         boolean ok = FloatHost.attach(this, card, lp, "slot" + slot, "slot" + slot);
         if (!ok) {
             // 权限真没了：不能静默 —— 引导页由用户从设置页进（OverlayPermissionActivity）
             Log.w(TAG, "slot" + slot + " 挂载失败（overlay 权限缺失？）");
-        } else if (framed && !live) {
-            card.refreshMapRect();   // 真画面矩形 = 画布矩形（把手无真画面）
+        } else if (framed) {
+            card.refreshMapRect();   // 真画面矩形 = 画布矩形
         }
     }
 
@@ -265,23 +257,8 @@ public class FloatSlotsService extends Service implements SlotCard.Listener {
             RECT_PEND[slot - 1] = null;
             SlotCard card = slot == 1 ? svc.card1 : svc.card2;
             if (card == null) return;
-            if (card.mapLive()) {
-                // 真画面/真界面态：槽卡 = 右上角小控制条（不占框，画面归应用）
-                int bw = SlotCard.barW(ctx), bh = SlotCard.barH(ctx);
-                FloatHost.updateRect(ctx, "slot" + slot,
-                        r[0] + Math.max(0, r[2] - bw - sdp(ctx, 6)),
-                        r[1] + sdp(ctx, 6), bw, bh);
-                return;
-            }
-            if (SlotCard.isLiveApp(card.boundPkg())) {
-                // 悬浮版应用把手（未 ACK 兜底）：贴画布矩形底部中间（不占整框，画面归应用）
-                int hw = sdp(ctx, 150), hh = sdp(ctx, 40);
-                FloatHost.updateRect(ctx, "slot" + slot,
-                        r[0] + Math.max(0, (r[2] - hw) / 2),
-                        r[1] + Math.max(0, r[3] - hh - sdp(ctx, 8)),
-                        hw, hh);
-                return;
-            }
+            // 槽卡=隐形发射器，窗口始终满框贴槽位（零渲染零触摸），
+            // showmap 矩形 = 画布槽位矩形（真界面随画布布局走）
             FloatHost.updateRect(ctx, "slot" + slot, x, y, w, h);
             card.refreshMapRect();   // 真画面矩形跟随
         };

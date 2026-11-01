@@ -188,10 +188,7 @@ public class SlotCard extends View implements
                 LauncherModel m = new LauncherModel(c, false);
                 if (m.slotMapDirect) {
                     AmapMapDirect.show(c, pkg, fx, fy, fw, fh);
-                    boolean wasLive = mapLive;
                     mapLive = true;
-                    postInvalidate();
-                    if (!wasLive) postDelayed(this::shrinkToBar, 60);
                 }
                 return;
             }
@@ -230,221 +227,16 @@ public class SlotCard extends View implements
 
     public boolean mapLive() { return mapLive; }
 
-    /* ---------------- 渲染 ---------------- */
+    /* ---------------- 渲染（终版：零渲染） ---------------- */
 
     @Override protected void onDraw(Canvas cv) {
-        int w = getWidth(), h = getHeight();
-        float r = dp(14);
-        // 真画面/真界面态：应用自己的窗挂进画框了，槽卡缩成右上角小控制条 ——
-        // 不遮界面；「⇄」=换应用（弹选择器）、「×」=关槽，长按同样弹选择器
-        if (mapLive) {
-            drawControlBar(cv, w, h);
-            return;
-        }
-        cv.drawRoundRect(new RectF(0, 0, w, h), r, r, bg);
-
-        if (type == TYPE_NAV) drawNav(cv, w, h);
-        else if (type == TYPE_MEDIA) drawMedia(cv, w, h);
-        else if (type == TYPE_LIVEAPP) drawLiveApp(cv, w, h);
-        else drawGeneric(cv, w, h);
-
-        // 右上角 ×（热区见 onTouchEvent）
-        cv.drawText("×", w - dp(18), dp(20), close);
+        // 终版定案：槽卡完全不显示（把手/导航数据卡/控制条全删）——
+        // 只显示应用自己的悬浮界面/高德真画面。本窗口是隐形发射器，
+        // 交互入口在画布（单击=全屏打开、长按=换应用）。
     }
-
-    /** 右上角小控制条（真界面态专用）：⇄ 换应用 · × 关槽。 */
-    public static int barW(Context c) { return dp(c, 132); }
-    public static int barH(Context c) { return dp(c, 34); }
-
-    private void drawControlBar(Canvas cv, int w, int h) {
-        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        p.setColor(0xCC16273A);
-        cv.drawRoundRect(new RectF(0, 0, w, h), h / 2f, h / 2f, p);
-        Paint t = new Paint(Paint.ANTI_ALIAS_FLAG);
-        t.setColor(0xFFFFFFFF);
-        t.setTextSize(dp(13));
-        Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG);
-        dot.setColor(0x66FFFFFF);
-        dot.setStrokeWidth(dp(1));
-        cv.drawLine(w * 0.62f, dp(9), w * 0.62f, h - dp(9), dot);
-        t.setTextAlign(Paint.Align.CENTER);
-        cv.drawText("⇄ 换应用", w * 0.34f, h / 2f + dp(5), t);
-        cv.drawText("×", w - dp(14), h / 2f + dp(5), t);
-    }
-
-    /**
-     * 悬浮版应用把手：半透明圆角条（应用名），其余全透明 ——
-     * 应用自己的悬浮窗全画面显示，把手只是「回桌面时的控制柄」。
-     */
-    private void drawLiveApp(Canvas cv, int w, int h) {
-        float bh = dp(30);
-        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        p.setColor(0xB3162732);
-        cv.drawRoundRect(new RectF(dp(8), h - bh - dp(6), w - dp(8), h - dp(6)),
-                bh / 2f, bh / 2f, p);
-        Paint t = new Paint(Paint.ANTI_ALIAS_FLAG);
-        t.setColor(0xFFFFFFFF);
-        t.setTextSize(dp(14));
-        t.setTextAlign(Paint.Align.CENTER);
-        cv.drawText("▶ " + null2dash(label), w / 2f, h - dp(14), t);
-    }
-
-    private void drawNav(Canvas cv, int w, int h) {
-        if (nav == null && navInfo == null) {
-            empty(cv, "导航未开始 · " + label, "等待地图广播 / 导航服务…");
-            return;
-        }
-        if (nav != null) {
-            // 第一行：本段剩余 + 路名；第二行：全程 剩余时间/距离；第三行：下一路名
-            cv.drawText(fmtDist(nav.segmentRemainM) + "  " + null2dash(nav.roadName),
-                    dp(14), dp(34), txtBig);
-            String eta = nav.routeRemainS > 0
-                    ? (nav.routeRemainS / 60) + " 分钟 · " + fmtDist(nav.routeRemainM)
-                    : null2dash(nav.nextRoadName);
-            cv.drawText(eta, dp(14), h - dp(38), txtSub);
-            cv.drawText("前往 " + null2dash(nav.nextRoadName), dp(14), h - dp(14), txt);
-        } else {
-            NavInfoReceiver.NavInfo i = navInfo;
-            String op = (i.dist.isEmpty() ? "" : i.dist + i.unit + " ") + i.op;
-            cv.drawText(op.isEmpty() ? label : op, dp(14), dp(34), txtBig);
-            if (!i.t1.isEmpty()) cv.drawText("进入 " + i.t1, dp(14), h - dp(14), txt);
-            if (!i.where.isEmpty()) cv.drawText(i.where, dp(14), h - dp(38), txtSub);
-        }
-    }
-
-    private void drawMedia(Canvas cv, int w, int h) {
-        if (mTitle == null) {
-            empty(cv, "媒体待播 · " + label, "车机开始播放后显示歌名与歌词");
-            return;
-        }
-        cv.drawText(mTitle, dp(14), dp(30), txt);
-        cv.drawText(null2dash(mArtist), dp(14), dp(52), txtSub);
-        cv.drawText(mLyric == null || mLyric.isEmpty() ? "♪ …" : mLyric,
-                dp(14), h - dp(16), txtBig);
-    }
-
-    private void drawGeneric(Canvas cv, int w, int h) {
-        int ix = dp(14), iy = (h - dp(44)) / 2;
-        if (appIcon != null) {
-            cv.drawBitmap(appIcon, null, new RectF(ix, iy, ix + dp(44), iy + dp(44)), iconP);
-        } else {
-            cv.drawRoundRect(new RectF(ix, iy, ix + dp(44), iy + dp(44)),
-                    dp(10), dp(10), txtSub);
-        }
-        cv.drawText(null2dash(label), ix + dp(56), iy + dp(20), txt);
-        cv.drawText("点击打开", ix + dp(56), iy + dp(40), txtSub);
-    }
-
-    private void empty(Canvas cv, String t, String s) {
-        int w = getWidth();
-        txt.setTextAlign(Paint.Align.CENTER);
-        txtSub.setTextAlign(Paint.Align.CENTER);
-        cv.drawText(t, w / 2f, getHeight() / 2f - dp(6), txt);
-        cv.drawText(s, w / 2f, getHeight() / 2f + dp(18), txtSub);
-        txt.setTextAlign(Paint.Align.LEFT);
-        txtSub.setTextAlign(Paint.Align.LEFT);
-    }
-
-    /* ---------------- 交互：单击启动 / 长按拖动 / × 关闭 ---------------- */
-
-    private float downX, downY;
-    private long downAt;
-    private boolean dragging;
-    private boolean closing;   // × 长按关槽已触发（防 MOVE/UP 重复）
-    private int winX, winY;
 
     @Override public boolean onTouchEvent(MotionEvent ev) {
-        int w = getWidth(), h = getHeight();
-        WindowManager.LayoutParams lp = FloatHost.params("slot" + slot);
-        if (lp == null) return false;
-        switch (ev.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN:
-                downX = ev.getRawX();
-                downY = ev.getRawY();
-                winX = lp.x;
-                winY = lp.y;
-                downAt = System.currentTimeMillis();
-                closing = false;
-                return true;
-            case MotionEvent.ACTION_MOVE:
-                float dx = ev.getRawX() - downX, dy = ev.getRawY() - downY;
-                if (mapLive) {
-                    // 控制条：无拖拽无长按——UP 分流即可
-                    return true;
-                }
-                // × 长按 600ms 关槽（防误触）：贴框后画布巨大，右上角热区短按太容易碰上
-                if (!closing && ev.getX() > w - dp(40) && ev.getY() < dp(40)
-                        && System.currentTimeMillis() - downAt >= 600) {
-                    closing = true;
-                    if (listener != null) listener.onSlotClosed(slot);
-                    return true;
-                }
-                // 贴框模式（悬浮应用槽）：固定在画框当中，位置由画布布局驱动，禁拖拽
-                if (!frameLocked && !dragging && Math.hypot(dx, dy) > dp(12)
-                        && System.currentTimeMillis() - downAt > 120) {
-                    dragging = true;
-                    // 拖拽解锁：临时允许本窗收 move（穿透档被 NOT_TOUCHABLE 压着时）
-                    FloatHost.updateFlags("slot" + slot, lp.flags & ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
-                }
-                if (dragging) {
-                    int[] p = FloatHost.clamp(getContext(),
-                            winX + (int) dx, winY + (int) dy, w, h);
-                    FloatHost.updatePosition(getContext(), "slot" + slot, p[0], p[1]);
-                }
-                return true;
-            case MotionEvent.ACTION_UP:
-                if (closing) {
-                    closing = false;
-                    return true;
-                }
-                if (mapLive) {
-                    // 控制条分流：右 38% = 关槽；其余 = 换应用（弹选择器）
-                    if (ev.getX() > w * 0.62f) {
-                        if (listener != null) listener.onSlotClosed(slot);
-                    } else {
-                        openPicker();
-                    }
-                    return true;
-                }
-                if (dragging) {
-                    dragging = false;
-                    FloatHost.updateFlags("slot" + slot,
-                            FloatHost.MODE_TAPPABLE);
-                    refreshMapRect();   // 真画面矩形跟随新位置
-                    return true;
-                }
-                // × 区短按：不关也不启动（关槽只认长按 600ms，防误触）
-                if (ev.getX() > w - dp(40) && ev.getY() < dp(40)) return true;
-                // 长按主体（≥600ms）：换应用选择器（不是进应用也不是拖拽）
-                if (frameLocked && System.currentTimeMillis() - downAt >= 600) {
-                    openPicker();
-                    return true;
-                }
-                // 单击主体：拉起绑定的 App（无障碍豁免优先）
-                AppLaunch.launch(getContext(), pkg);
-                return true;
-            case MotionEvent.ACTION_CANCEL:
-                closing = false;
-                if (dragging) {
-                    dragging = false;
-                    FloatHost.updateFlags("slot" + slot, FloatHost.MODE_TAPPABLE);
-                }
-                return true;
-            default:
-                return super.onTouchEvent(ev);
-        }
-    }
-
-    /** 跳悬浮应用槽设置页并自动弹该槽的换应用选择器（Service context 需 NEW_TASK）。 */
-    private void openPicker() {
-        try {
-            Context c = getContext();
-            Intent i = new Intent(c, SettingsSectionActivity.class);
-            i.putExtra("pick_slot", slot);
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            c.startActivity(i);
-        } catch (Throwable ignored) {
-        }
+        return false;   // 穿透窗（MODE_THROUGH），触摸全部直达应用界面
     }
 
     /* ---------------- 数据回调 ---------------- */
@@ -488,31 +280,9 @@ public class SlotCard extends View implements
         }
     }
 
-    /** 注入版应用回了 floated ACK：它已把整个界面挂进本槽矩形 —— 槽卡缩成右上角控制条并压顶。 */
+    /** 注入版应用回了 floated ACK：它已把整个界面挂进本槽矩形 —— 槽卡标记让位（隐形窗，无需缩放）。 */
     @Override public void onFloatAck(String ackPkg) {
-        if (ackPkg != null && ackPkg.equals(pkg) && !mapLive) {
-            mapLive = true;
-            postInvalidate();
-            postDelayed(this::shrinkToBar, 60);
-        }
-    }
-
-    /** 真界面态窗口形态：缩成画框右上角小控制条 + raise 压到应用窗之上（可摸）。 */
-    private void shrinkToBar() {
-        Context c = getContext();
-        int[] r = PipBoard.SLOT_RECT[slot - 1];
-        int bw = barW(c), bh = barH(c);
-        int x, y;
-        if (r != null && r[2] > 0 && r[3] > 0) {
-            x = r[0] + Math.max(0, r[2] - bw - dp(c, 6));
-            y = r[1] + dp(c, 6);
-        } else {
-            android.util.DisplayMetrics dm = c.getResources().getDisplayMetrics();
-            x = dm.widthPixels - bw - dp(c, 6);
-            y = dp(c, 6);
-        }
-        FloatHost.updateRect(c, "slot" + slot, x, y, bw, bh);
-        FloatHost.raise("slot" + slot);
+        if (ackPkg != null && ackPkg.equals(pkg)) mapLive = true;
     }
 
     /* ---------------- 工具 ---------------- */
