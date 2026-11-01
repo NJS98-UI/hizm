@@ -150,7 +150,7 @@ public class SlotCard extends View implements
             if (slot == 1 && m.slotMapDirect && AmapMapDirect.placeable(pkg)) {
                 WindowManager.LayoutParams lp = FloatHost.params("slot1");
                 if (lp != null) {
-                    AmapMapDirect.show(c, lp.x, lp.y, lp.width, lp.height);
+                    AmapMapDirect.show(c, pkg, lp.x, lp.y, lp.width, lp.height);
                     mapLive = true;
                     postInvalidate();
                     return;
@@ -163,7 +163,7 @@ public class SlotCard extends View implements
     private void closeMapIfAny() {
         try {
             if (slot == 1 && AmapMapDirect.placeable(pkg)) {
-                AmapMapDirect.close(getContext());
+                AmapMapDirect.close(getContext(), pkg);
                 mapLive = false;
                 postInvalidate();
             }

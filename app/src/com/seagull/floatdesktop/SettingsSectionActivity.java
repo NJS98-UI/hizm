@@ -1849,7 +1849,9 @@ public class SettingsSectionActivity extends BaseActivity {
         note("槽卡悬浮在桌面之上：单击打开应用、长按拖动位置、右上 × 解绑。"
                 + "绑地图/音乐类 App 自动变成导航 HUD / 媒体歌词卡。");
         if ("com.autonavi.amapauto".equals(model.slotPkg1)
+                || "com.autonavi.amapautoys".equals(model.slotPkg1)
                 || "com.autonavi.amapauto".equals(model.slotPkg2)
+                || "com.autonavi.amapautoys".equals(model.slotPkg2)
                 || (model.slotPkg1 != null && model.slotPkg1.startsWith("cn.kuwo."))
                 || (model.slotPkg2 != null && model.slotPkg2.startsWith("cn.kuwo."))) {
             toggleRow("高德真画面（地图嵌进槽卡矩形）", model.slotMapDirect, () -> {
@@ -1859,8 +1861,8 @@ public class SettingsSectionActivity extends BaseActivity {
                 FloatSlotsService.reload(this);
                 render();
             });
-            note("实验功能：向高德车机版发 showmap 广播，把原生地图窗摆进槽位矩形；"
-                    + "触摸/缩放/路况全部原生。不支持此广播的高德版本无效。");
+            note("把原生地图窗摆进槽位矩形（猴哥 9.5 同款协议，自动识别"
+                    + "共存版/标准版高德）；触摸/缩放/路况全部原生。");
         }
 
         actionRow("root 通道", Caps.rootWho(), v -> {
