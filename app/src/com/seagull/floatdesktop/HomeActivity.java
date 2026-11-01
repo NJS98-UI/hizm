@@ -154,6 +154,10 @@ public class HomeActivity extends BaseActivity implements AppGridPage.Host {
         RootGate.ensureAll(this);
         // P2：悬浮应用槽（两个画中画窗口的替代形态，总开关+槽位绑定在设置页）
         FloatSlotsService.ensure(this);
+        // P5：保活自愈体系——崩溃黑匣 + 主线程心跳
+        CrumbLog.install(this);
+        CrumbLog.crumb("HomeActivity onCreate");
+        UiWatchdog.start();
     }
 
     /**

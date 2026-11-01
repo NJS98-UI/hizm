@@ -61,6 +61,7 @@ public final class RootGate {
                 grantAll(ctx);
                 markGranted(ctx);
                 Log.i(TAG, "root 自动授权完成");
+                try { CrumbLog.crumb("RootGate root 自动授权完成"); } catch (Throwable ignored) {}
             } catch (Throwable t) {
                 Log.w(TAG, "root 自动授权异常: " + t);
             }

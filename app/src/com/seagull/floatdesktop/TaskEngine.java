@@ -112,11 +112,23 @@ public final class TaskEngine {
     }
 
     /**
-     * 13.6 在画中画打开应用 —— Android 没有「让别人强制进 PiP」的 API，
-     * 只能用官方的 extra：目标应用自己认这两个 extra 才会进。
-     * 所以这一条对「支持画中画的应用」有效，对不支持的应用等于普通打开（矩阵里已注明）。
+     * 13.6 在画中画打开应用 —— 悬浮桌面版路由（P2）：
+     * 目标 App 已绑定悬浮应用槽（slot1/slot2）→ 不发 PiP 启动，槽卡就是它的
+     * 悬浮替身（导航 HUD/媒体歌词/入口卡），只需确保槽服务在跑；
+     * 未绑槽 → 保留官方 PiP extra 通道（支持的应用进系统画中画），失败退普通打开。
      */
     private static void openPip(Context c, String pkg) {
+        try {
+            LauncherModel m = new LauncherModel(c, false);
+            if (m.floatSlotsEnabled && pkg != null && !pkg.isEmpty()
+                    && (pkg.equals(m.slotPkg1) || pkg.equals(m.slotPkg2))) {
+                FloatSlotsService.ensure(c);
+                Log.i(TAG, "悬浮桌面路由：" + pkg + " 已绑悬浮槽，槽卡代显示");
+                return;
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "悬浮槽路由判定失败，走旧 PiP 通道", t);
+        }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) { launch(c, pkg); return; }
         try {
             Intent i = c.getPackageManager().getLaunchIntentForPackage(pkg);

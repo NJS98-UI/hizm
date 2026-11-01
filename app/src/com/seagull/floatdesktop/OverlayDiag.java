@@ -24,13 +24,14 @@ public final class OverlayDiag {
 
     private OverlayDiag() {}
 
-    /** 记一次窗口失败（环形队列 + logcat）。 */
+    /** 记一次窗口失败（环形队列 + logcat + 面包屑）。 */
     public static synchronized void noteFail(String where, Throwable t) {
         String line = FMT.format(new Date()) + " " + where
                 + (t == null ? "" : ": " + t.getMessage());
         if (FAILS.size() >= MAX_FAILS) FAILS.poll();
         FAILS.offer(line);
         Log.w(TAG, "noteFail: " + line);
+        try { CrumbLog.crumb("窗口失败 " + line); } catch (Throwable ignored) {}
     }
 
     public static synchronized String recentFails() {
