@@ -39,8 +39,20 @@ public class SlotCard extends View implements
      */
     public static boolean isLiveApp(String pkg) {
         if (pkg == null) return false;
-        return pkg.equals("cn.toside.music.mobile")
-                || pkg.startsWith("com.netease.cloudmusic.iot");
+        // 前缀匹配：LX 音乐及其 fork/改版（cn.toside.music.mobile/.lite/...）——
+        // equals 匹配不到 fork 包名 = 被当普通应用画大卡，大卡盖住应用自己的悬浮
+        // 界面（用户实测：洛雪音乐卡片小组件和悬浮全界面一起显示）
+        if (pkg.startsWith("cn.toside.music")
+                || pkg.startsWith("com.netease.cloudmusic.iot")) return true;
+        // 仿照2 适配（/storage/emulated/0/仿照2/ 实测）：
+        //  · 星环注入版（七星影仓 com.tianwei.qxyc / 汽水 com.luna.music.car /
+        //    影视仓 com.mygithub0.* / 儿歌多多 com.duoduo.child.storyhd /
+        //    QQ音乐车机 com.tencent.qqmusiccar / 网易云 com.netease.cloudmusic.iot）
+        //    【不进名单】—— 它们收 showmap 把整个界面挂进满框矩形并回 floated
+        //    ACK，走「满框卡 → showmap 探测 → ACK 让位」成熟链路，进名单反而断 showmap；
+        //  · 百度车机飞屏版 com.baidu.naviauto 无广播协议（dex 实锤），悬浮由
+        //    应用自己管 —— 进名单出把手，避免误画导航数据卡。
+        return pkg.startsWith("com.baidu.naviauto");
     }
 
     /** 卡片默认尺寸（px，构建时按密度算）。 */
@@ -69,6 +81,12 @@ public class SlotCard extends View implements
     private String status = "…";
     /** 高德真画面态（P3）：showmap 已发出 → 槽卡让位，只画极简框不画数据卡。 */
     private boolean mapLive;
+    /**
+     * 沉浸让位态（用户要求 2）：应用真界面已盖进本槽矩形 —— 槽卡完全让位，
+     * 禁止 bump/raise 重挂（重挂 = 应用界面被撕一帧 + 按着的触摸流被吃掉），
+     * 卡身透明只留窗口（拖回重挂的靶点），× 也不画 —— 它挡在应用界面上。
+     */
+    private boolean live;
     /** 贴框模式（悬浮应用槽）：固定在画框当中，禁自由拖拽（用户要求 3）。 */
     private final boolean frameLocked;
 
@@ -133,11 +151,12 @@ public class SlotCard extends View implements
             Lyrics.addSink(this);
             Lyrics.start(c);
         }
-        /* 注入版应用 ACK（星环悬浮补丁）：showmap 探测后应用回了 floated 就真界面让位 */
-        if (!SlotCard.isLiveApp(pkg)) {
-            AmapMapDirect.registerAck(c);
-            AmapMapDirect.addAckListener(this);
-        }
+        /* 注入版应用 ACK（星环悬浮补丁）：showmap 探测后应用回了 floated 就真界面让位。
+         * 全类型监听（悬浮版名单也监听）：洛雪这类星环注入版回 ACK 后把手才让位，
+         * 不监听 = 把手永远画着 + bump 重挂抢到应用界面上头（用户实测：小组件和
+         * 悬浮全界面一起显示）。 */
+        AmapMapDirect.registerAck(c);
+        AmapMapDirect.addAckListener(this);
     }
 
     public String boundPkg() { return pkg; }
@@ -183,7 +202,8 @@ public class SlotCard extends View implements
                 fx = lp0.x; fy = lp0.y; fw = lp0.width; fh = lp0.height;
             }
             if (AmapMapDirect.isCarAmap(pkg)) {
-                // 高德系：真画面开关（默认开）直接判定 —— 高德不发 ACK
+                // 高德系：真画面开关（默认开）直接判定 —— 高德不发 ACK。
+                // 保持旧渲染契约（描边框 + TAPPABLE，交互不回归）
                 LauncherModel m = new LauncherModel(c, false);
                 if (m.slotMapDirect) {
                     AmapMapDirect.show(c, pkg, fx, fy, fw, fh);
@@ -193,8 +213,10 @@ public class SlotCard extends View implements
                 return;
             }
             // 所有绑定应用统一 showmap 探测：星环注入版响应并把整个界面挂进满框，
-            // 回 floated ACK → mapLive 让位；未注入应用收不到广播（setPackage 定向），
-            // 零副作用 —— isLiveApp 名单只作为「没 ACK 时的把手兜底」，不再拦截探测
+            // 回 floated ACK → setLive 让位；未注入应用收不到广播（setPackage 定向），
+            // 零副作用 —— isLiveApp 名单只作为「没 ACK 时的把手兜底」，不再拦截探测。
+            // LIVEAPP 不在这里提前让位：应用还没浮起来时把手是唯一拉起入口，
+            // 让位统一由 floated ACK 驱动（构造里已对全类型开 ACK 监听）。
             AmapMapDirect.show(c, pkg, fx, fy, fw, fh);
         } catch (Throwable ignored) {
         }
@@ -205,10 +227,30 @@ public class SlotCard extends View implements
             if (AmapMapDirect.placeable(pkg)) {
                 AmapMapDirect.close(getContext(), pkg);
                 mapLive = false;
+                live = false;
+                FloatHost.setImmune("slot" + slot, false);
                 postInvalidate();
             }
         } catch (Throwable ignored) {
         }
+    }
+
+    /**
+     * 沉浸让位统一入口（星环 floated ACK 驱动）：应用真界面已盖进本槽矩形 ——
+     * 卡身完全画空（用户要求 2：小组件不显示），禁 bump/raise 重挂（重挂会把
+     * 应用界面撕一帧 + 按着的触摸流被吃掉），转穿透档把触摸还给应用界面。
+     * 同态直接返回，避免 refreshMapRect 连发时反复切 flags 闪屏。
+     */
+    private void setLive(boolean on) {
+        if (live == on) return;
+        live = on;
+        try {
+            FloatHost.setImmune("slot" + slot, on);
+            FloatHost.updateFlags("slot" + slot, on ? FloatHost.MODE_THROUGH
+                    : FloatHost.MODE_TAPPABLE);
+        } catch (Throwable ignored) {
+        }
+        postInvalidate();
     }
 
     /** 窗口位置变化后（拖完/raise 后）重发 showmap 跟随新矩形。 */
@@ -222,6 +264,11 @@ public class SlotCard extends View implements
     @Override protected void onDraw(Canvas cv) {
         int w = getWidth(), h = getHeight();
         float r = dp(14);
+        // 沉浸让位态：卡身完全画空（应用真界面已盖进本槽矩形，用户要求 2）。
+        // 描边框和 × 都不画 —— 那也是压在应用界面上的「小组件」。
+        if (live) {
+            return;
+        }
         // 高德真画面态：矩形里是高德原生地图（showmap 已指挥高德开窗），
         // 槽卡让位 —— 只画极淡描边标出矩形，不画数据卡（自闭桌面同款纪律）
         if (mapLive) {
@@ -326,10 +373,13 @@ public class SlotCard extends View implements
     private boolean rebinding; // 主体长按换应用已触发
     private int winX, winY;
 
-    /** 长按 600ms 判定（按住不动收不到 MOVE，用计时器）：位置没跑 → 换应用。 */
+    /** 长按 600ms 判定（按住不动收不到 MOVE，用计时器）：位置没跑 → 换应用。
+     *  触发前校验窗口仍在位：bump 重挂有 60ms 摘除期，按住期间窗口被摘 =
+     *  这根手指的 DOWN 已丢、后续 MOVE/UP 收不到 —— 计时器成了僵尸，不校验
+     *  就会在手指早已离开时凭空弹选择器（且永远弹自死的窗）。 */
     private final Runnable REBIND_CHECK = new Runnable() {
         @Override public void run() {
-            if (!dragging && !closing) {
+            if (!dragging && !closing && !rebinding && FloatHost.isAttached("slot" + slot)) {
                 rebinding = true;
                 if (listener != null) listener.onSlotRebind(slot);
             }
@@ -452,11 +502,10 @@ public class SlotCard extends View implements
         }
     }
 
-    /** 注入版应用回了 floated ACK：它已把整个界面挂进本槽矩形 —— 槽卡让位只画描边。 */
+    /** 注入版应用回了 floated ACK：它已把整个界面挂进本槽矩形 —— 卡身完全画空让位。 */
     @Override public void onFloatAck(String ackPkg) {
-        if (ackPkg != null && ackPkg.equals(pkg) && !mapLive) {
-            mapLive = true;
-            postInvalidate();
+        if (ackPkg != null && ackPkg.equals(pkg)) {
+            setLive(true);
         }
     }
 

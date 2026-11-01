@@ -53,6 +53,27 @@ public final class FloatHost {
     /** 已挂窗口登记：key → 挂载参数（raise/bump/hide 都按 key 找回）。 */
     private static final Map<String, Entry> LIVE = new HashMap<>();
 
+    /**
+     * 沉浸应用在位名单（槽卡让位后）：这些 key 对应的窗口已给应用真界面让位，
+     * bump/raise 一律不许再动 —— 重挂有 60ms 摘除期，会把刚压上去的应用界面
+     * 撕下来一帧；更糟的是手指正按在卡上时窗被摘，这根手指的触摸流直接死掉，
+     * 长按换应用永远弹不出来（用户实测：长按悬浮桌面选不了应用）。
+     * 放入：SlotCard 让位（高德 mapLive / 注入版 floated ACK / LIVEAPP 把手）；
+     * 摘除：hideForPicker / leaveHome / onSlotClosed 统一走 clearImmune()。
+     */
+    private static final java.util.Set<String> IMMUNE = new java.util.HashSet<>();
+
+    /** 标记窗口进入「禁止 bump/raise」状态（让位时调）。 */
+    public static void setImmune(String key, boolean on) {
+        if (on) IMMUNE.add(key);
+        else IMMUNE.remove(key);
+    }
+
+    /** 清空全部免疫标记（收窗/换绑后状态重置）。 */
+    public static void clearImmune() {
+        IMMUNE.clear();
+    }
+
     private static class Entry {
         Context ctx;
         View view;
@@ -73,6 +94,7 @@ public final class FloatHost {
     public static synchronized boolean attach(Context ctx, View v, WindowManager.LayoutParams lp,
                                               String key, String posKey) {
         detach(key);
+        IMMUNE.remove(key);   // 全新挂载：免疫态不跨挂载残留
         WindowManager wm = (WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE);
         if (wm == null) return false;
         if (posKey != null) {
@@ -119,6 +141,10 @@ public final class FloatHost {
     public static synchronized boolean raise(String key) {
         Entry e = LIVE.get(key);
         if (e == null) return false;
+        if (IMMUNE.contains(key)) {
+            Log.i(TAG, "raise 跳过（让位态，应用真界面在位）: " + key);
+            return true;
+        }
         WindowManager wm = (WindowManager) e.ctx.getSystemService(Context.WINDOW_SERVICE);
         if (wm == null) return false;
         try {
@@ -128,6 +154,13 @@ public final class FloatHost {
         final WindowManager fwm = wm;
         final String k = key;
         UI.postDelayed(() -> {
+            // 跨帧期间应用回了 ACK（免疫标记立起）→ 不许再挂回去，
+            // 否则卡又压到应用界面上头（洛雪小组件压顶的残余路径）
+            if (IMMUNE.contains(k)) {
+                synchronized (LIVE) { LIVE.remove(k); }
+                Log.i(TAG, "raise 重挂中止（让位态）: " + k);
+                return;
+            }
             Throwable last = null;
             for (int type : OverlayGate.TYPE_CANDIDATES) {
                 fe.lp.type = type;
@@ -175,8 +208,10 @@ public final class FloatHost {
         for (int i = 0; i < BUMP_DELAYS.length; i++) {
             final String k = key;
             UI.postDelayed(() -> {
-                // detach 会清登记，bump 重挂后继续留着下次 raise 用
-                if (isAttached(k)) raise(k);
+                // 让位态窗口绝不重挂：应用真界面在位时 bump 会把它撕一帧，
+                // 还会吃掉按在卡上的手指（长按失灵的根因）
+                if (!isAttached(k) || IMMUNE.contains(k)) return;
+                raise(k);
             }, BUMP_DELAYS[i]);
         }
     }

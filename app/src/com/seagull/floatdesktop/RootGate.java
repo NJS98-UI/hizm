@@ -23,10 +23,22 @@ public final class RootGate {
     private static final String PREF = "rootgate";
     private static final String KEY_VER = "granted_ver";
     /** 授权集版本：命令列表变更时 +1，触发已刷机用户重跑。 */
-    private static final int GRANT_VER = 2;
-    /** 悬浮版应用名单（SlotCard.isLiveApp 同源）：root 授权时顺带给它们开悬浮权限。 */
+    private static final int GRANT_VER = 3;
+    /**
+     * 悬浮应用授权名单：悬浮窗 1/2 槽位能绑定的自悬浮/星环注入版应用 ——
+     * 它们悬浮时要自己挂 TYPE_APPLICATION_OVERLAY，缺 appops 授权 = showmap
+     * 收到了界面也浮不出来（星环注入版会回 noview）。
+     *  · 原名单：LX 音乐（洛雪）、网易云车机悬浮版
+     *  · 仿照2 扩充（/storage/emulated/0/仿照2/ 实测包名）
+     */
     private static final String[] LIVE_APP_PKGS = {
-            "cn.toside.music.mobile", "com.netease.cloudmusic.iot"
+            "cn.toside.music.mobile", "com.netease.cloudmusic.iot",
+            "com.tencent.qqmusiccar",        // QQ音乐车机悬浮版
+            "com.luna.music.car",            // 汽水音乐悬浮测试版
+            "com.tianwei.qxyc",              // 七星影仓悬浮版
+            "com.mygithub0.v3036tvbox0.osd_kitkat", // 影视仓V3悬浮版
+            "com.duoduo.child.storyhd",      // 儿歌多多HD悬浮版
+            "com.baidu.naviauto",            // 百度地图车机悬浮版（飞屏）
     };
 
     private RootGate() {}

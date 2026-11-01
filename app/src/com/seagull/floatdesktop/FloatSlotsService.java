@@ -68,6 +68,7 @@ public class FloatSlotsService extends Service implements SlotCard.Listener {
         release(card2); card2 = null;
         FloatHost.detach("slot1");
         FloatHost.detach("slot2");
+        FloatHost.clearImmune();
         super.onDestroy();
     }
 
@@ -167,6 +168,7 @@ public class FloatSlotsService extends Service implements SlotCard.Listener {
         if (slot == 1) card1 = null; else card2 = null;
         AmapMapDirect.close(this, oldPkg);   // 高德真画面/注入版应用界面收回
         FloatHost.detach("slot" + slot);
+        FloatHost.clearImmune();
         rebuild();   // 可能两槽全空 → stopSelf
     }
 
@@ -232,6 +234,7 @@ public class FloatSlotsService extends Service implements SlotCard.Listener {
             svc.card2 = null;
             FloatHost.detach("slot1");
             FloatHost.detach("slot2");
+            FloatHost.clearImmune();
             AmapMapDirect.close(ctx, m.slotPkg1);   // 高德真画面/注入版界面收起
             AmapMapDirect.close(ctx, m.slotPkg2);
         } catch (Throwable t) {
@@ -255,6 +258,7 @@ public class FloatSlotsService extends Service implements SlotCard.Listener {
             svc.card2 = null;
             FloatHost.detach("slot1");
             FloatHost.detach("slot2");
+            FloatHost.clearImmune();
             AmapMapDirect.close(ctx, m.slotPkg1);   // 高德真画面/注入版界面收起（不依赖开关）
             AmapMapDirect.close(ctx, m.slotPkg2);
         } catch (Throwable t) {

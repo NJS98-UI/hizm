@@ -163,7 +163,22 @@ bash app/build.sh
 18. **补丁摞补丁会把状态机搞烂**：连续 6 版在「成功版」上叠把手/隐形/遮罩/自动拉起四层补丁互相打架，占位卡写「已悬浮」但真界面挂不出来。止损：**git checkout 回滚到唯一验证成功的版本，只保留崩溃修复，然后逐项重做、每项验收**。
 19. **Edit 工具误匹配会静默破坏代码**：扩展 KeyMapService 时 old_string 匹配错位，方法体被并进别的方法产生 duplicate。纪律：**每次复杂 Edit 后 git diff 核对，编译不过先 diff 再猜。**
 20. **数据模型字段语义要核实**：LauncherModel 构造第二参数=是否枚举应用（只读写档必须传 false，枚举很贵）。
-21. **验收必须查 APK 内容物**：`aapt2 dump badging`（包名/版本/label）+ `unzip -p classes.dex | strings`（新类描述符逐个在）+ xposed 残留 grep=0。字符串在 dex 里就是类真的打进去了。
+22. **bump 自愈把让位态窗口重新压到应用界面上**：挂窗后 400/1600/3200ms 三次 raise 重挂，注入版应用刚把界面浮进画框就被重挂的卡撕一帧/压顶（用户实测：洛雪「卡片小组件和悬浮全界面一起显示」、长按换应用弹不出）。修复：FloatHost 加 IMMUNE 免疫集（setLive 让位时标记），bump/raise/跨帧重挂回调全部先查免疫；hideForPicker/leaveHome/onSlotClosed 统一 clearImmune()。**凡「重挂保活」类机制，必须给「应用真界面在位」状态让路。**
+23. **isLiveApp 精确 equals 匹配断在 fork 包名**：洛雪改版包名 cn.toside.music.mobile 变体匹配不上 = 被当普通应用画大卡盖界面。改前缀 startsWith("cn.toside.music")。**名单匹配一律前缀化，fork/共存版是常态。**
+24. **仿照2 悬浮 APK 协议普查（2026-11-01，dex strings 实锤）**：七星影仓 com.tianwei.qxyc / 汽水 com.luna.music.car / 影视仓 com.mygithub0.* / 儿歌多多 com.duoduo.child.storyhd / 网易云 com.netease.cloudmusic.iot 都是完整星环协议（showmap+floated ACK），走既有「满框卡→探测→ACK 让位」链路，**不进** isLiveApp 名单；QQ音乐车机 com.tencent.qqmusiccar 有 showmap 无 ACK 字符串（响应但可能不让位，真机验证）；百度车机飞屏版 com.baidu.naviauto 无广播协议（自悬浮），进名单出把手。注入版要自己挂 overlay → RootGate LIVE_APP_PKGS 同步扩充，GRANT_VER 2→3 触发重授权。
+
+---
+
+## 8. 长按失灵专题（用户要求 1 的完整根因链）
+
+「长按悬浮桌面选应用弹不出来」不是一个 bug，是三件事叠加：
+
+1. **bump 重挂吃手指**：按住卡上 600ms 等长按计时器走完，中途 bump 的 raise 把窗摘 60ms——这根手指的 DOWN 事件随窗消失，MOVE/UP 永远不来，计时器成僵尸。
+2. **僵尸计时器凭空弹选择器**：下一根手指任何 DOWN 都会重新 postDelayed，但旧计时器没人摘（ACTION_DOWN 只重置标志位不 removeCallbacks）——选择器可能在手指早已离开时弹出，还弹在「窗口已 detach」的死状态上。
+3. **让位态窗口被重挂抢回触摸**：应用界面在位时卡转穿透档，bump 重挂又把它变回可交互层，应用界面收到的触摸被截胡。
+
+修复组合拳：REBIND_CHECK 触发前校验 FloatHost.isAttached（僵尸不弹）；让位态 IMMUNE 免疫 bump/raise；重挂跨帧回调二次校验免疫。
+
 
 ---
 
