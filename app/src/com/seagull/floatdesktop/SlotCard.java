@@ -142,13 +142,13 @@ public class SlotCard extends View implements
         super.onDetachedFromWindow();
     }
 
-    /** 高德真画面（P3）：槽卡矩形跟随（槽 1 + 高德/酷我 + 真画面开关默认开）。 */
+    /** 高德真画面（P3）：槽卡矩形跟随（任意槽 + 车机版高德/酷我 + 真画面开关默认开）。 */
     private void raiseMapIfAny() {
         Context c = getContext();
         try {
             LauncherModel m = new LauncherModel(c, false);
-            if (slot == 1 && m.slotMapDirect && AmapMapDirect.placeable(pkg)) {
-                WindowManager.LayoutParams lp = FloatHost.params("slot1");
+            if (m.slotMapDirect && AmapMapDirect.placeable(pkg)) {
+                WindowManager.LayoutParams lp = FloatHost.params("slot" + slot);
                 if (lp != null) {
                     AmapMapDirect.show(c, pkg, lp.x, lp.y, lp.width, lp.height);
                     mapLive = true;
@@ -162,7 +162,7 @@ public class SlotCard extends View implements
 
     private void closeMapIfAny() {
         try {
-            if (slot == 1 && AmapMapDirect.placeable(pkg)) {
+            if (AmapMapDirect.placeable(pkg)) {
                 AmapMapDirect.close(getContext(), pkg);
                 mapLive = false;
                 postInvalidate();

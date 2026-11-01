@@ -29,31 +29,36 @@ public final class AmapMapDirect {
     /** 标准车机版高德。 */
     public static final String AMAP_PKG = "com.autonavi.amapauto";
 
-    /** 可摆放的包：高德车机版两包 + 酷我系（真画面/数据卡）。 */
+    /** 车机版高德系（amapauto/amapautoys/猴哥系共存变体都算；手机版 minimap 不算）。 */
+    public static boolean isCarAmap(String pkg) {
+        return pkg != null && pkg.startsWith("com.autonavi.amapauto");
+    }
+
+    /** 可摆放的包：车机版高德系 + 酷我系（真画面/数据卡）。 */
     public static boolean placeable(String pkg) {
         if (pkg == null || pkg.isEmpty()) return false;
-        return AMAP_PKG_YS.equals(pkg) || AMAP_PKG.equals(pkg)
-                || pkg.startsWith("cn.kuwo.");
+        return isCarAmap(pkg) || pkg.startsWith("cn.kuwo.");
     }
 
     /**
-     * 探测目标高德包名：槽位绑定包本身是高德系就直用（绑谁指挥谁）；
-     * 否则按安装情况选（amapautoys 优先于 amapauto）；都没有返回 null。
+     * 探测目标高德包名：槽位绑定包本身是车机高德系就直用（绑谁指挥谁）；
+     * 否则扫已安装包：amapautoys 优先 → amapauto → 任意 com.autonavi.amapauto* 变体。
      */
     public static String targetPkg(Context ctx, String boundPkg) {
-        if (boundPkg != null && (AMAP_PKG_YS.equals(boundPkg) || AMAP_PKG.equals(boundPkg))) {
-            return boundPkg;
-        }
+        if (isCarAmap(boundPkg)) return boundPkg;
         PackageManager pm = ctx.getPackageManager();
+        String fallback = null;
         try {
-            if (pm.getPackageInfo(AMAP_PKG_YS, 0) != null) return AMAP_PKG_YS;
+            for (android.content.pm.PackageInfo pi : pm.getInstalledPackages(0)) {
+                String p = pi.packageName;
+                if (!isCarAmap(p)) continue;
+                if (AMAP_PKG_YS.equals(p)) return p;          // 猴哥共存版最优先
+                if (AMAP_PKG.equals(p)) return p;             // 标准车机版次之
+                if (fallback == null) fallback = p;           // 其他共存变体兜底
+            }
         } catch (Throwable ignored) {
         }
-        try {
-            if (pm.getPackageInfo(AMAP_PKG, 0) != null) return AMAP_PKG;
-        } catch (Throwable ignored) {
-        }
-        return null;
+        return fallback;
     }
 
     /**
