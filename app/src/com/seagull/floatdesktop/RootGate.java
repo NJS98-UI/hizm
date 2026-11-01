@@ -39,6 +39,7 @@ public final class RootGate {
             "com.mygithub0.v3036tvbox0.osd_kitkat", // 影视仓V3悬浮版
             "com.duoduo.child.storyhd",      // 儿歌多多HD悬浮版
             "com.baidu.naviauto",            // 百度地图车机悬浮版（飞屏）
+            "com.lladlam.melox.android",     // MeloX 横屏悬浮版（自构建，星环协议注入）
     };
 
     private RootGate() {}
