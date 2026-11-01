@@ -264,6 +264,7 @@ public class SlotCard extends View implements
     private float downX, downY;
     private long downAt;
     private boolean dragging;
+    private boolean closing;   // × 长按关槽已触发（防 MOVE/UP 重复）
     private int winX, winY;
 
     @Override public boolean onTouchEvent(MotionEvent ev) {
@@ -277,9 +278,17 @@ public class SlotCard extends View implements
                 winX = lp.x;
                 winY = lp.y;
                 downAt = System.currentTimeMillis();
+                closing = false;
                 return true;
             case MotionEvent.ACTION_MOVE:
                 float dx = ev.getRawX() - downX, dy = ev.getRawY() - downY;
+                // × 长按 600ms 关槽（防误触）：贴框后画布巨大，右上角热区短按太容易碰上
+                if (!closing && ev.getX() > w - dp(40) && ev.getY() < dp(40)
+                        && System.currentTimeMillis() - downAt >= 600) {
+                    closing = true;
+                    if (listener != null) listener.onSlotClosed(slot);
+                    return true;
+                }
                 // 贴框模式（悬浮应用槽）：固定在画框当中，位置由画布布局驱动，禁拖拽
                 if (!frameLocked && !dragging && Math.hypot(dx, dy) > dp(12)
                         && System.currentTimeMillis() - downAt > 120) {
@@ -294,6 +303,10 @@ public class SlotCard extends View implements
                 }
                 return true;
             case MotionEvent.ACTION_UP:
+                if (closing) {
+                    closing = false;
+                    return true;
+                }
                 if (dragging) {
                     dragging = false;
                     FloatHost.updateFlags("slot" + slot,
@@ -301,15 +314,13 @@ public class SlotCard extends View implements
                     refreshMapRect();   // 真画面矩形跟随新位置
                     return true;
                 }
-                // 点了 ×：关槽
-                if (ev.getX() > w - dp(36) && ev.getY() < dp(36)) {
-                    if (listener != null) listener.onSlotClosed(slot);
-                    return true;
-                }
+                // × 区短按：不关也不启动（关槽只认长按 600ms，防误触）
+                if (ev.getX() > w - dp(40) && ev.getY() < dp(40)) return true;
                 // 单击主体：拉起绑定的 App（无障碍豁免优先）
                 AppLaunch.launch(getContext(), pkg);
                 return true;
             case MotionEvent.ACTION_CANCEL:
+                closing = false;
                 if (dragging) {
                     dragging = false;
                     FloatHost.updateFlags("slot" + slot, FloatHost.MODE_TAPPABLE);

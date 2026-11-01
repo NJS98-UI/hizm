@@ -170,17 +170,32 @@ public class FloatSlotsService extends Service implements SlotCard.Listener {
             if (onHome) {
                 ensure(ctx);   // rebuild → mount（贴框）→ onAttachedToWindow 发 showmap
             } else if (svc != null) {
-                LauncherModel m = new LauncherModel(ctx, false);
-                svc.release(svc.card1);
-                svc.card1 = null;
-                svc.release(svc.card2);
-                svc.card2 = null;
-                FloatHost.detach("slot1");
-                FloatHost.detach("slot2");
-                if (m.slotMapDirect) AmapMapDirect.close(ctx);
+                leaveHome(ctx);
             }
         } catch (Throwable t) {
             Log.w(TAG, "onForegroundChanged: " + t.getMessage());
+        }
+    }
+
+    /**
+     * 离开桌面收起（桌面级保险，不依赖无障碍）：HomeActivity.onUserLeaveHint 直调。
+     * 无障碍没开/事件丢失时这条也兜得住 —— 离开桌面就摘卡 + closemap，绝不遮别的界面。
+     */
+    public static void leaveHome(Context ctx) {
+        LAST_FG = null;   // 回桌面时 onForegroundChanged 不被 LAST_FG 短路
+        FloatSlotsService svc = INSTANCE;
+        if (svc == null) return;
+        try {
+            LauncherModel m = new LauncherModel(ctx, false);
+            svc.release(svc.card1);
+            svc.card1 = null;
+            svc.release(svc.card2);
+            svc.card2 = null;
+            FloatHost.detach("slot1");
+            FloatHost.detach("slot2");
+            if (m.slotMapDirect) AmapMapDirect.close(ctx);
+        } catch (Throwable t) {
+            Log.w(TAG, "leaveHome: " + t.getMessage());
         }
     }
 

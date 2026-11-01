@@ -1931,6 +1931,9 @@ public final class PipBoard extends LinearLayout {
     }
 
     private void redeployIfPossible() {
+        // 悬浮桌面改造：悬浮槽模式绝不重部署 —— 这条链绕过 deploySlot 直接
+        // attachTo，把画布绑定的高德拉进虚拟屏 = 用户看到的「跳到高德/画布乱」
+        if (floatMode()) return;
         for (int i = 1; i <= 2; i++) {
             MirrorSlot s = slotOf(i);
             SurfaceView sv = i == 1 ? svA : svB;
@@ -1948,6 +1951,9 @@ public final class PipBoard extends LinearLayout {
 
     /** 保守自愈：解析不出栈结构就跳过，绝不重拉（m12 教训）。应用真缺席（画中画里按了返回）才节流重拉。 */
     private void selfHeal() {
+        // 悬浮桌面改造：悬浮槽模式绝不自愈搬应用 —— RootOps.ensureOnDisplay 会把
+        // 画布绑定的高德任务搬进虚拟屏/拉起来，悬浮模式下这是「莫名跳高德」的根因
+        if (floatMode()) return;
         for (int i = 1; i <= 2; i++) {
             MirrorSlot s = slotOf(i);
             if (s == null || s.displayId() <= 0 || !s.ready()) continue;

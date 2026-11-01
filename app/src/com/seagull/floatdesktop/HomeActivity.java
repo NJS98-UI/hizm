@@ -1356,6 +1356,8 @@ public class HomeActivity extends BaseActivity implements AppGridPage.Host {
         // 用户按 Home 离开桌面时自动进系统画中画（历史 LSPosed 路线已拆除，
         // 目标应用不再被 hook 进 PiP；桌面自身精简 PiP 视图保留）。
         enterPip(null);
+        // 悬浮桌面改造：离开桌面收起悬浮窗（桌面级保险，不依赖无障碍事件）
+        FloatSlotsService.leaveHome(this);
     }
 
     /* ------------------------- 兼容静态 API ------------------------- */
