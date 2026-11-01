@@ -316,7 +316,7 @@ public final class LauncherModel {
     public boolean floatSlotsEnabled = true;  // 总开关：两个悬浮应用槽
     public String slotPkg1 = null;            // 槽 1 绑定的包名（null = 空槽）
     public String slotPkg2 = null;            // 槽 2 绑定的包名（null = 空槽）
-    public boolean slotMapDirect = false;     // 槽 1 绑高德车机版时：真画面矩形（showmap）开关
+    public boolean slotMapDirect = true;      // 槽 1 绑高德车机版时：真画面矩形（showmap）—— 默认开，绑高德=真画面悬浮
 
     /* ==================== 状态：外观 ==================== */
 
@@ -1606,7 +1606,7 @@ public final class LauncherModel {
             floatSlotsEnabled = o.optBoolean("floatSlots", true);
             slotPkg1 = o.has("slotPkg1") ? o.optString("slotPkg1", null) : null;
             slotPkg2 = o.has("slotPkg2") ? o.optString("slotPkg2", null) : null;
-            slotMapDirect = o.optBoolean("slotMapDirect", false);
+            slotMapDirect = o.optBoolean("slotMapDirect", true);
 
             themeId = o.optString("theme", "carplay");   // 批次 XN8 修 P2-2：与 save 默认 Theme.DEFAULT_ID 对齐
             customAccent = o.optString("accent", "");
@@ -2006,7 +2006,7 @@ public final class LauncherModel {
         floatSlotsEnabled = true;
         slotPkg1 = null;
         slotPkg2 = null;
-        slotMapDirect = false;
+        slotMapDirect = true;
         /* 外观 */
         themeId = Theme.DEFAULT_ID;
         customAccent = "";

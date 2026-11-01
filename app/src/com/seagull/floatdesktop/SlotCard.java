@@ -52,6 +52,8 @@ public class SlotCard extends View implements
     private NavInfoReceiver.NavInfo navInfo;    // 广播线（vivo/其他地图）
     private String mTitle, mArtist, mLyric;
     private String status = "…";
+    /** 高德真画面态（P3）：showmap 已发出 → 槽卡让位，只画极简框不画数据卡。 */
+    private boolean mapLive;
 
     public interface Listener { void onSlotClosed(int slot); }
 
@@ -132,7 +134,7 @@ public class SlotCard extends View implements
         super.onDetachedFromWindow();
     }
 
-    /** 高德真画面（P3）：槽卡矩形跟随（slotMapDirect 开 + 槽 1 + 高德）。 */
+    /** 高德真画面（P3）：槽卡矩形跟随（槽 1 + 高德/酷我 + 真画面开关默认开）。 */
     private void raiseMapIfAny() {
         Context c = getContext();
         try {
@@ -141,6 +143,8 @@ public class SlotCard extends View implements
                 WindowManager.LayoutParams lp = FloatHost.params("slot1");
                 if (lp != null) {
                     AmapMapDirect.show(c, lp.x, lp.y, lp.width, lp.height);
+                    mapLive = true;
+                    postInvalidate();
                     return;
                 }
             }
@@ -150,7 +154,11 @@ public class SlotCard extends View implements
 
     private void closeMapIfAny() {
         try {
-            if (slot == 1 && AmapMapDirect.placeable(pkg)) AmapMapDirect.close(getContext());
+            if (slot == 1 && AmapMapDirect.placeable(pkg)) {
+                AmapMapDirect.close(getContext());
+                mapLive = false;
+                postInvalidate();
+            }
         } catch (Throwable ignored) {
         }
     }
@@ -166,6 +174,17 @@ public class SlotCard extends View implements
     @Override protected void onDraw(Canvas cv) {
         int w = getWidth(), h = getHeight();
         float r = dp(14);
+        // 高德真画面态：矩形里是高德原生地图（showmap 已指挥高德开窗），
+        // 槽卡让位 —— 只画极淡描边标出矩形，不画数据卡（自闭桌面同款纪律）
+        if (mapLive) {
+            Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+            stroke.setStyle(Paint.Style.STROKE);
+            stroke.setStrokeWidth(dp(1.5f));
+            stroke.setColor(Color.argb(90, 255, 255, 255));
+            cv.drawRoundRect(new RectF(dp(1), dp(1), w - dp(1), h - dp(1)), r, r, stroke);
+            cv.drawText("×", w - dp(18), dp(20), close);
+            return;
+        }
         cv.drawRoundRect(new RectF(0, 0, w, h), r, r, bg);
 
         if (type == TYPE_NAV) drawNav(cv, w, h);
