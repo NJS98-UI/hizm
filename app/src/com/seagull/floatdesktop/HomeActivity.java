@@ -827,8 +827,13 @@ public class HomeActivity extends BaseActivity implements AppGridPage.Host {
             if (a == null || a.pkg == null || a.pkg.isEmpty()) return;
             int slot = model == null ? 0 : model.windowOf(a.pkg);
             if (slot > 0) {
-                PipBoard.savePkg(HomeActivity.this, slot, a.pkg);
-                expandSlot(slot);
+                // 悬浮桌面改造：悬浮槽模式 → Dock 图标落槽 = 绑悬浮槽（不拉画布）
+                if (model.floatSlotsEnabled) {
+                    bindFloatSlot(slot, a.pkg);
+                } else {
+                    PipBoard.savePkg(HomeActivity.this, slot, a.pkg);
+                    expandSlot(slot);
+                }
             } else {
                 launch(a.pkg);
             }
@@ -1155,6 +1160,15 @@ public class HomeActivity extends BaseActivity implements AppGridPage.Host {
 
     @Override public void onOpenApp(String pkg, int slot) {
         if (pkg == null || pkg.isEmpty()) return;
+        // 悬浮桌面改造：悬浮应用槽模式 → 选应用 = 绑悬浮槽（SlotCard 悬浮承载）。
+        // 不走虚拟屏部署、不看适配名单 —— 槽卡自绘，任何应用都能悬浮。
+        // 放在 PipAdapted 闸门之前：这是「选了应用不悬浮」的根因闸门。
+        if (model != null && model.floatSlotsEnabled) {
+            bindFloatSlot(slot == 2 ? 2 : 1, pkg);
+            setPage(PAGE_MAIN, true);
+            enableSwipe(false);
+            return;
+        }
         // 批次 B2「未适配应用跳出桌面」：不进 PipAdapted 名单的应用绝不挂画布/
         // 落槽 —— 直接全屏启动（桌面退后台）。应用页单击、长按选槽、音乐组件
         // 点按（openPlayingInPip）全部汇聚到这一处，闸门统一。
@@ -1172,6 +1186,38 @@ public class HomeActivity extends BaseActivity implements AppGridPage.Host {
             pip.showSingle(s);
             pip.deploySlotPublic(s);
             pip.focusSlot(s);
+        }
+    }
+
+    /**
+     * 悬浮桌面改造：把应用绑到悬浮槽 —— 槽位落档 + 悬浮槽服务重载 + 画布绑定同步。
+     * 悬浮窗权限缺失时直接带用户去授权引导（选了应用却毫无反应是最差体验）。
+     */
+    private void bindFloatSlot(int slot, String pkg) {
+        try {
+            PipBoard.savePkg(this, slot, pkg);   // 画布绑定同步（导航信源仲裁认 mirror_pkg）
+            LauncherModel m = model != null ? model : new LauncherModel(this, false);
+            if (slot == 1) m.slotPkg1 = pkg; else m.slotPkg2 = pkg;
+            m.save();
+            FloatSlotsService.reload(this);
+            if (pip != null) pip.showSplit();    // 防旧单应用态遗留：画布回分屏预览
+            if (!OverlayGate.canReally(this)) {
+                toast("还差悬浮窗权限，正在打开授权引导");
+                try {
+                    startActivity(new Intent(this, OverlayPermissionActivity.class));
+                } catch (Throwable ignored) {
+                }
+                return;
+            }
+            String label = pkg;
+            try {
+                label = String.valueOf(getPackageManager().getApplicationLabel(
+                        getPackageManager().getApplicationInfo(pkg, 0)));
+            } catch (Throwable ignored) {
+            }
+            toast(label + " 已悬浮（槽 " + slot + "）");
+        } catch (Throwable t) {
+            android.util.Log.w("SeagullHome", "悬浮槽绑定失败", t);
         }
     }
 

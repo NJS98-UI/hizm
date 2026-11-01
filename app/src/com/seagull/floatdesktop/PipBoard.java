@@ -182,6 +182,7 @@ public final class PipBoard extends LinearLayout {
     private FrameLayout gateB;            // 槽 2 占位卡（绑定但未进入时盖在画布上）
     private ImageView gateIcon;
     private TextView gateName;
+    private TextView gateHint;
 
     /* ---------------- 批次 CF：不可缩放应用的快照预览 ---------------- */
 
@@ -662,8 +663,37 @@ public final class PipBoard extends LinearLayout {
         return which == 1 ? model.pipEnterFull1 : model.pipEnterFull2;
     }
 
-    /** 点画布进入应用：交给 HomeActivity（切单应用 + 同步底栏高亮），没注入就本地降级。 */
+    /** 悬浮桌面改造：悬浮应用槽模式？（槽位应用由 SlotCard 悬浮承载，画布不虚拟屏部署） */
+    private boolean floatMode() {
+        try { return model != null && model.floatSlotsEnabled; }
+        catch (Throwable t) { return false; }
+    }
+
+    /** 静态场景（showPicker）用的读档版：model 实例拿不到时直接读配置档。 */
+    private static boolean floatModeStatic(Context c) {
+        try { return new LauncherModel(c, false).floatSlotsEnabled; }
+        catch (Throwable t) { return false; }
+    }
+
+    /** 悬浮桌面改造：选定应用 → 写悬浮槽绑定 + 重载悬浮槽服务（画布绑定由 savePkg 同步）。
+     *  pkg=null = 解绑（「清空该槽」同步清悬浮槽）。 */
+    private static void bindFloatSlotStatic(Context c, int which, String pkg) {
+        try {
+            LauncherModel m = new LauncherModel(c, false);
+            if (which == 1) m.slotPkg1 = pkg; else m.slotPkg2 = pkg;
+            m.save();
+            FloatSlotsService.reload(c);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 点画布进入应用：交给 HomeActivity（切单应用 + 同步底栏高亮），没注入就本地降级。
+     *  悬浮桌面改造：悬浮槽模式下没有虚拟屏可进 —— 点画布 = 全屏启动该应用。 */
     private void enterSlot(int which) {
+        if (floatMode() && !pkgOf(which).isEmpty()) {
+            AppLaunch.launch(act, pkgOf(which));
+            return;
+        }
         if (enterListener != null) { enterListener.onEnter(which); return; }
         showSingle(which);
     }
@@ -1294,14 +1324,13 @@ public final class PipBoard extends LinearLayout {
         nl.topMargin = dp(12);
         col.addView(gateName, nl);
 
-        TextView hint = new TextView(act);
-        hint.setText("点击进入 · 长按更换");
-        hint.setTextColor(0x8CFFFFFF);
-        hint.setTextSize(12);
-        hint.setGravity(Gravity.CENTER);
+        gateHint = new TextView(act);
+        gateHint.setTextColor(0x8CFFFFFF);
+        gateHint.setTextSize(12);
+        gateHint.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(-2, -2);
         hl.topMargin = dp(4);
-        col.addView(hint, hl);
+        col.addView(gateHint, hl);
 
         gate.addView(col, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
         gate.setOnClickListener(v -> enterSlot(2));
@@ -1314,6 +1343,10 @@ public final class PipBoard extends LinearLayout {
         if (gateIcon == null) return;
         String pkg = pkgOf(2);
         if (pkg == null || pkg.isEmpty()) return;
+        // 悬浮桌面改造：占位卡文案按模式切换（悬浮槽模式下点按 = 全屏启动）
+        if (gateHint != null) {
+            gateHint.setText(floatMode() ? "已悬浮 · 点击全屏打开" : "点击进入 · 长按更换");
+        }
         try {
             PackageManager pm = act.getPackageManager();
             gateIcon.setImageDrawable(pm.getApplicationIcon(pkg));
@@ -1430,6 +1463,12 @@ public final class PipBoard extends LinearLayout {
         if (degraded) {
             // 别让用户以为在「启动中…」卡住了：这是授权没通过，不是应用没起来
             hint.setText("授权不可用\n设置 → 授权");
+            hint.setVisibility(View.VISIBLE);
+            return;
+        }
+        // 悬浮桌面改造：悬浮槽模式 → 画布只作绑定指示，应用在悬浮槽卡上
+        if (floatMode()) {
+            hint.setText("已悬浮 · 点按全屏打开");
             hint.setVisibility(View.VISIBLE);
             return;
         }
@@ -1608,6 +1647,8 @@ public final class PipBoard extends LinearLayout {
     }
 
     private void deploySlot(int which) {
+        // 悬浮桌面改造：悬浮槽模式 → 槽位应用由 SlotCard 悬浮承载，画布绝不虚拟屏部署
+        if (floatMode()) { setHint(which, slotOf(which)); return; }
         // 批次 E2：软降级不建屏 —— 授权没通过时虚拟屏/镜像属于增强功能，
         // 一律停在占位卡；激活回来后下一次部署自然恢复，不需要重启桌面。
         if (License.degraded(getContext())) { setHint(which, slotOf(which)); return; }
@@ -1815,6 +1856,8 @@ public final class PipBoard extends LinearLayout {
         // 把旧树的 Surface 抢挂到共享槽（applySnapshotMode 同款守卫先例 :1144）。
         if (!live) return;
         final int which = slot == slotA ? 1 : 2;
+        // 悬浮桌面改造：悬浮槽模式 → 不建屏不挂面（Surface 回调链绕不过这里）
+        if (floatMode() && !pkgOf(which).isEmpty()) return;
         // 批次 CG：surfaceChanged 驱动的自动挂载同样吃闸门 —— 不拦的话
         // 槽 2 的画布一布局就会把应用部署起来，「点击才进入」形同虚设
         if (which == 2 && !s2Entered) { setHint(2, slot); return; }
@@ -2122,8 +2165,11 @@ public final class PipBoard extends LinearLayout {
         // 开着时未适配应用也列出，但点击走「跳出桌面」普通启动（不落槽不挂载）。
         List<HomeActivity.AppEntry> all = HomeActivity.loadApps(act);
         List<HomeActivity.AppEntry> apps = new ArrayList<>();
+        // 悬浮桌面改造：悬浮槽模式 → 全部应用都可选（槽卡自绘，不渲染应用画面，
+        // 不需要适配名单）；虚拟屏模式维持原名单闸门
+        boolean fMode = floatModeStatic(act);
         for (HomeActivity.AppEntry e : all) {
-            if (PipAdapted.isAdapted(e.pkg) || PipAdapted.showAllEnabled(act)) apps.add(e);
+            if (fMode || PipAdapted.isAdapted(e.pkg) || PipAdapted.showAllEnabled(act)) apps.add(e);
         }
         LinearLayout col = new LinearLayout(act);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -2132,7 +2178,7 @@ public final class PipBoard extends LinearLayout {
         col.setPadding(p, p - 2, p, p - 2);
 
         TextView title = new TextView(act);
-        title.setText("槽 " + (which == 1 ? "A" : "B") + " 选应用");
+        title.setText("槽 " + (which == 1 ? "A" : "B") + (fMode ? " 选悬浮应用" : " 选应用"));
         title.setTextColor(Skin.c(R.color.text));
         title.setTextSize(16);
         col.addView(title);
@@ -2151,16 +2197,25 @@ public final class PipBoard extends LinearLayout {
             final boolean adapted = PipAdapted.isAdapted(e.pkg);
             TextView tv = new TextView(act);
             tv.setText(e.label + "   " + e.pkg
-                    + (adapted ? "" : "   （未适配 · 点击全屏打开）"));
-            tv.setTextColor(adapted ? Skin.c(R.color.text) : 0x8DFFFFFF);
+                    + (!fMode && !adapted ? "   （未适配 · 点击全屏打开）" : ""));
+            tv.setTextColor(!fMode && !adapted ? 0x8DFFFFFF : Skin.c(R.color.text));
             tv.setTextSize(13);
             tv.setPadding(p, p - 4, p, p - 4);
-            tv.setBackground(Skin.round(adapted ? Skin.c(R.color.card) : 0x26FFFFFF, 12f));
+            tv.setBackground(Skin.round(adapted || fMode ? Skin.c(R.color.card) : 0x26FFFFFF, 12f));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
             lp.topMargin = p / 2;
             tv.setLayoutParams(lp);
             tv.setOnClickListener(v -> {
-                if (!adapted) {
+                if (fMode) {
+                    // 悬浮桌面改造：选定 = 绑悬浮槽 —— SlotCard 悬浮承载（导航 HUD/
+                    // 媒体歌词/通用入口卡），画布只记绑定不部署虚拟屏。
+                    // 不看适配名单：槽卡不渲染应用画面，任何应用都能悬浮。
+                    savePkg(act, which, e.pkg);
+                    bindFloatSlotStatic(act, which, e.pkg);
+                    Log.i(TAG, "悬浮槽 " + which + " → " + e.pkg);
+                    Toast.makeText(act, e.label + " 已悬浮（槽 " + which + "）",
+                            Toast.LENGTH_SHORT).show();
+                } else if (!adapted) {
                     // 批次 B2：未适配应用绝不挂画布 —— 跳出桌面普通全屏启动。
                     TaskEngine.launchPublic(act, e.pkg);
                     Toast.makeText(act, "该应用未适配画中画，已全屏打开", Toast.LENGTH_SHORT).show();
@@ -2201,6 +2256,8 @@ public final class PipBoard extends LinearLayout {
                 .setView(sv)
                 .setNeutralButton("清空该槽", (d, w) -> {
                     MirrorHost.clear(act, which);
+                    // 悬浮桌面改造：悬浮槽绑定同步清（槽卡摘除；savePkg 落 mirror_pkg 空值）
+                    if (floatModeStatic(act)) bindFloatSlotStatic(act, which, null);
                     if (board != null) board.updateHintsPublic();
                 })
                 .setNegativeButton("关闭", null)

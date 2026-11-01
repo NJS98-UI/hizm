@@ -112,6 +112,8 @@ public class FloatSlotsService extends Service implements SlotCard.Listener {
         LauncherModel m = new LauncherModel(this, true);
         if (slot == 1) m.slotPkg1 = null; else m.slotPkg2 = null;
         m.save();
+        // 悬浮桌面改造：画布绑定同步清（画布回空态、选择器一致；槽 1 顺带触发导航信源重仲裁）
+        PipBoard.savePkg(this, slot, "");
         release(slot == 1 ? card1 : card2);
         if (slot == 1) card1 = null; else card2 = null;
         if (slot == 1) AmapMapDirect.close(this);   // 高德真画面收回
