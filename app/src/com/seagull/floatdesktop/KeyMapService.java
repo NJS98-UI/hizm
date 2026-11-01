@@ -172,6 +172,18 @@ public class KeyMapService extends AccessibilityService {
 
     private static volatile KeyMapService INSTANCE;
 
+    /** 回桌面：GLOBAL_ACTION_HOME（等效按 HOME 键，自动挂载链用）。无障碍在位才可用。 */
+    public static boolean goHome() {
+        KeyMapService svc = INSTANCE;
+        if (svc == null) return false;
+        try {
+            return svc.performGlobalAction(GLOBAL_ACTION_HOME);
+        } catch (Throwable t) {
+            Log.w(TAG, "goHome 失败: " + t);
+            return false;
+        }
+    }
+
     /** 无障碍服务上下文直接启动：后台拉起豁免通道（自闭 DotA11y.launch 同构）。 */
     public static void launchGlobal(Intent it) {
         KeyMapService svc = INSTANCE;

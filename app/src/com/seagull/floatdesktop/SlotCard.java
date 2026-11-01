@@ -201,15 +201,47 @@ public class SlotCard extends View implements
                 if (lp0 == null) return;
                 fx = lp0.x; fy = lp0.y; fw = lp0.width; fh = lp0.height;
             }
+            // 同矩形去重（踩坑 #11）：布局回调重复触发不重发，防应用界面一闪一闪
+            if (lastSent != null && lastSent[0] == fx && lastSent[1] == fy
+                    && lastSent[2] == fw && lastSent[3] == fh) return;
+            boolean wasLive = mapLive || live;
+            boolean sizeChanged = lastSent != null
+                    && (lastSent[2] != fw || lastSent[3] != fh);
             if (AmapMapDirect.isCarAmap(pkg)) {
                 // 高德系：真画面开关（默认开）直接判定 —— 高德不发 ACK。
                 // 保持旧渲染契约（描边框 + TAPPABLE，交互不回归）
                 LauncherModel m = new LauncherModel(c, false);
                 if (m.slotMapDirect) {
                     AmapMapDirect.show(c, pkg, fx, fy, fw, fh);
+                    lastSent = new int[]{fx, fy, fw, fh};
                     mapLive = true;
                     postInvalidate();
                 }
+                return;
+            }
+            if (wasLive && sizeChanged) {
+                // 拉伸重建（用户要求 2 + 踩坑 #11）：注入版 resize 不会自己重排布局，
+                // 浮着的状态下硬塞新矩形会把它搞挂（网易云实测直接退出挂载）——
+                // close 让应用先收回，再 show 新矩形让它重新挂进来。
+                AmapMapDirect.close(c, pkg);
+                live = false;
+                mapLive = false;
+                try {
+                    FloatHost.setImmune("slot" + slot, false);
+                    FloatHost.updateFlags("slot" + slot, FloatHost.MODE_TAPPABLE);
+                } catch (Throwable ignored) {
+                }
+                postInvalidate();
+                final int[] rect = new int[]{fx, fy, fw, fh};
+                lastSent = rect;   // 先记账：400ms 重建窗口内再来布局拍，去重直接拦掉
+                postDelayed(() -> {
+                    try {
+                        AmapMapDirect.show(getContext(), pkg,
+                                rect[0], rect[1], rect[2], rect[3]);
+                        armReassert();
+                    } catch (Throwable ignored) {
+                    }
+                }, 400);
                 return;
             }
             // 所有绑定应用统一 showmap 探测：星环注入版响应并把整个界面挂进满框，
@@ -218,7 +250,40 @@ public class SlotCard extends View implements
             // LIVEAPP 不在这里提前让位：应用还没浮起来时把手是唯一拉起入口，
             // 让位统一由 floated ACK 驱动（构造里已对全类型开 ACK 监听）。
             AmapMapDirect.show(c, pkg, fx, fy, fw, fh);
+            lastSent = new int[]{fx, fy, fw, fh};
+            if (wasLive) armReassert();   // 移动/重挂后也排自愈重申
         } catch (Throwable ignored) {
+        }
+    }
+
+    /** 最近一次 showmap 的矩形（去重 + 尺寸变化判定；detach 时清空）。 */
+    private int[] lastSent;
+    /** 自愈重申防重入。 */
+    private boolean reassertArmed;
+    private static final long[] REASSERT_DELAYS = {1600, 4000, 8000};
+
+    /**
+     * 悬浮自愈重申（用户要求 2）：应用把悬浮界面搞丢（resize/自身重建）后，
+     * 重发 showmap 让它重新挂进来 —— 应用还浮着时同矩形 show 是无害幂等
+     * （注入版自己会丢弃同矩形请求），掉了就被捞回来。
+     */
+    private void armReassert() {
+        if (reassertArmed) return;
+        reassertArmed = true;
+        for (long d : REASSERT_DELAYS) {
+            final long delay = d;
+            final boolean isLast = d == REASSERT_DELAYS[REASSERT_DELAYS.length - 1];
+            postDelayed(() -> {
+                try {
+                    int[] r = lastSent;
+                    if (r != null && (mapLive || live)) {
+                        AmapMapDirect.show(getContext(), pkg, r[0], r[1], r[2], r[3]);
+                    }
+                } catch (Throwable ignored) {
+                } finally {
+                    if (isLast) reassertArmed = false;
+                }
+            }, delay);
         }
     }
 
@@ -228,6 +293,8 @@ public class SlotCard extends View implements
                 AmapMapDirect.close(getContext(), pkg);
                 mapLive = false;
                 live = false;
+                lastSent = null;
+                reassertArmed = false;
                 FloatHost.setImmune("slot" + slot, false);
                 postInvalidate();
             }

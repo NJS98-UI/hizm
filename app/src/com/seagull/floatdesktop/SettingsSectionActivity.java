@@ -1854,6 +1854,13 @@ public class SettingsSectionActivity extends BaseActivity {
                 v -> pickApp(1));
         actionRow("槽位 2 · 应用", slotLabel(model.slotPkg2),
                 v -> pickApp(2));
+        toggleRow("自动挂载（选择/开机自动悬浮）", model.slotAutoMount, () -> {
+            model.slotAutoMount = !model.slotAutoMount;
+            model.save();
+            render();
+        });
+        note("开 = 绑定即自动拉起应用并回桌面悬浮（冷启动也自动挂两槽），"
+                + "不再需要手动点一次；关 = 旧手动模式（绑定后自己开一次应用）。");
         note("槽卡悬浮在桌面之上：单击打开应用、长按拖动位置、右上 × 解绑。"
                 + "绑地图/音乐类 App 自动变成导航 HUD / 媒体歌词卡。");
         if ("com.autonavi.amapauto".equals(model.slotPkg1)

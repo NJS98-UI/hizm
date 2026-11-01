@@ -116,7 +116,9 @@ bash app/build.sh
 | 单击槽卡/画布槽位 | 全屏打开绑定的应用 |
 | 长按槽卡 600ms（按住不动） | 弹换应用选择器（画布弹层） |
 | 长按槽卡右上角 × 600ms | 解绑关槽（防误触） |
-| 绑定非高德应用 | toast 提示一次「打开一次它，回桌面自动悬浮」——**不自动拉起**（用户定案：进桌面就拉应用太打扰） |
+| 绑定非高德应用 | **自动挂载**（用户定案 2026-11-01 二次修订，推翻「不自动拉起」）：拉起应用 → settle 2.2s → GLOBAL_ACTION_HOME 回桌面 → ensure 重挂 → showmap 悬浮。slotAutoMount 开关可关（关 = 旧行为 toast 提示手动开一次） |
+| 冷启动 / 自更新 | BootReceiver 后 8s 起两槽串行自动挂载（每槽预算 6.5s），用户不再需要各点一次 |
+| 拉伸画框改变大小 | 同矩形去重；尺寸真变化 → close→400ms→show 重建（注入版 resize 不会自己重排）+ 1.6/4/8s 三连自愈重申 |
 | 回桌面 | 槽卡重挂贴框 + showmap 重发（应用开过一次就自动悬浮） |
 | 打开「选择应用」弹层 | hideForPicker：先收悬浮窗防遮挡，关弹层恢复 |
 
@@ -166,6 +168,8 @@ bash app/build.sh
 22. **bump 自愈把让位态窗口重新压到应用界面上**：挂窗后 400/1600/3200ms 三次 raise 重挂，注入版应用刚把界面浮进画框就被重挂的卡撕一帧/压顶（用户实测：洛雪「卡片小组件和悬浮全界面一起显示」、长按换应用弹不出）。修复：FloatHost 加 IMMUNE 免疫集（setLive 让位时标记），bump/raise/跨帧重挂回调全部先查免疫；hideForPicker/leaveHome/onSlotClosed 统一 clearImmune()。**凡「重挂保活」类机制，必须给「应用真界面在位」状态让路。**
 23. **isLiveApp 精确 equals 匹配断在 fork 包名**：洛雪改版包名 cn.toside.music.mobile 变体匹配不上 = 被当普通应用画大卡盖界面。改前缀 startsWith("cn.toside.music")。**名单匹配一律前缀化，fork/共存版是常态。**
 24. **仿照2 悬浮 APK 协议普查（2026-11-01，dex strings 实锤）**：七星影仓 com.tianwei.qxyc / 汽水 com.luna.music.car / 影视仓 com.mygithub0.* / 儿歌多多 com.duoduo.child.storyhd / 网易云 com.netease.cloudmusic.iot 都是完整星环协议（showmap+floated ACK），走既有「满框卡→探测→ACK 让位」链路，**不进** isLiveApp 名单；QQ音乐车机 com.tencent.qqmusiccar 有 showmap 无 ACK 字符串（响应但可能不让位，真机验证）；百度车机飞屏版 com.baidu.naviauto 无广播协议（自悬浮），进名单出把手。注入版要自己挂 overlay → RootGate LIVE_APP_PKGS 同步扩充，GRANT_VER 2→3 触发重授权。
+25. **「不自动拉起」定案被真实使用推翻（2026-11-01）**：每绑定一个应用都要「手动开一次」的摩擦在槽位多了之后不可接受，用户要求全自动。实现 SlotAutoMount（拉起→settle→GLOBAL_ACTION_HOME→重挂）+ mountAll 冷启动串行挂载。**新坑两个**：① LAST_MOUNTED 记账区分「新绑定」与「回桌面重挂」——不记账则每次回桌面 ensure 都会重新拉一遍应用；② 非开机路径加前台守卫（fgPackage 非桌面则跳过）——进程崩溃自动重启时用户正在别的应用里，硬拉等于劫持屏幕。
+26. **拉伸 resize 会把注入版悬浮搞掉（网易云实测直接退出挂载）**：注入版悬浮态下收到新矩形不会自己重排布局，硬塞大矩形 = 界面崩掉。修复：让位态尺寸真变化时 close→400ms→show 重建，另加 1.6/4/8s 三连自愈重申（同矩形 show 对还浮着的版本无害幂等）。**凡「让位」状态机，都要配一条「掉挂自愈」路径，不能只靠应用自觉。**
 
 ---
 

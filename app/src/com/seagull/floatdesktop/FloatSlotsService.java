@@ -74,6 +74,10 @@ public class FloatSlotsService extends Service implements SlotCard.Listener {
 
     /* ---------------- 槽卡生命周期 ---------------- */
 
+    /** 最近一次挂载的绑定包名（跨 leaveHome 存活）：区分「新绑定/换绑」与「回桌面重挂」，
+     *  自动挂载只在真变更时触发 —— 否则每次回桌面都会把应用重新拉一遍。 */
+    private static final String[] LAST_MOUNTED = new String[3];
+
     private void rebuild() {
         LauncherModel m = new LauncherModel(this, false);
         if (!m.floatSlotsEnabled || (empty(m.slotPkg1) && empty(m.slotPkg2))) {
@@ -90,9 +94,11 @@ public class FloatSlotsService extends Service implements SlotCard.Listener {
             release(slot == 1 ? card1 : card2);
             if (slot == 1) card1 = null; else card2 = null;
             FloatHost.detach("slot" + slot);
+            LAST_MOUNTED[slot] = null;
             return;
         }
         SlotCard old = slot == 1 ? card1 : card2;
+        boolean bindingChanged = !pkg.equals(LAST_MOUNTED[slot]);
         if (old != null && pkg.equals(old.boundPkg())) return;   // 未变，不重挂
         release(old);
         SlotCard card = new SlotCard(this, slot, pkg, this);
@@ -124,6 +130,7 @@ public class FloatSlotsService extends Service implements SlotCard.Listener {
             lp.y = r[1];
         }
         if (slot == 1) card1 = card; else card2 = card;
+        LAST_MOUNTED[slot] = pkg;
         boolean ok = FloatHost.attach(this, card, lp, "slot" + slot, "slot" + slot);
         if (!ok) {
             // 权限真没了：不能静默 —— 引导页由用户从设置页进（OverlayPermissionActivity）
@@ -131,16 +138,30 @@ public class FloatSlotsService extends Service implements SlotCard.Listener {
         } else if (framed && !live) {
             card.refreshMapRect();   // 真画面矩形 = 画布矩形（把手无真画面）
         }
-        // 注入版应用（星环补丁）需要应用进程活着才能摘界面悬浮 ——
-        // 不自动拉起（用户定案：进桌面就拉应用太打扰）：像高德一样，用户自己
-        // 打开一次该应用，回桌面 showmap 自然把界面悬浮进画框。只在「新绑定/
-        // 换绑」时提示一次（未变重挂在 mount 头部已 return，不会重复提示）。
-        if (ok && !AmapMapDirect.isCarAmap(pkg)) {
-            try {
-                android.widget.Toast.makeText(this,
-                        pkg + " 已绑定：打开一次它，回桌面界面自动悬浮进画框",
-                        android.widget.Toast.LENGTH_LONG).show();
-            } catch (Throwable ignored) {}
+        // 自动挂载（用户要求 1：选择即显示，不再要求手动点一次）：
+        //  · live 应用（洛雪/百度飞屏）：绑定侧已拉起（PipBoard.savePkg +400ms），
+        //    这里只排回桌面 —— 应用自己的悬浮窗回桌面依然在；
+        //  · 星环注入版/普通应用：完整链「拉起 → settle → 回桌面」—— 注入版必须
+        //    进程活着才有 payload，回桌面后 ensure 重挂 → showmap → 界面自动悬浮；
+        //  · 高德：showmap 真画面本就自动，不拉起。
+        // 只在「新绑定/换绑」触发（LAST_MOUNTED 记账）；回桌面重挂（leaveHome 后
+        // old==null）不触发，否则每次回桌面都把应用重新拉一遍。
+        if (ok && bindingChanged && !AmapMapDirect.isCarAmap(pkg)) {
+            boolean auto = true;
+            try { auto = new LauncherModel(this, false).slotAutoMount; } catch (Throwable ignored) {}
+            if (auto) {
+                if (SlotCard.isLiveApp(pkg)) {
+                    SlotAutoMount.armOnly(this, pkg, 2200);
+                } else {
+                    SlotAutoMount.mountNow(this, pkg, 300);
+                }
+            } else {
+                try {
+                    android.widget.Toast.makeText(this,
+                            pkg + " 已绑定：打开一次它，回桌面界面自动悬浮进画框",
+                            android.widget.Toast.LENGTH_LONG).show();
+                } catch (Throwable ignored) {}
+            }
         }
     }
 
@@ -169,6 +190,7 @@ public class FloatSlotsService extends Service implements SlotCard.Listener {
         AmapMapDirect.close(this, oldPkg);   // 高德真画面/注入版应用界面收回
         FloatHost.detach("slot" + slot);
         FloatHost.clearImmune();
+        LAST_MOUNTED[slot] = null;
         rebuild();   // 可能两槽全空 → stopSelf
     }
 
