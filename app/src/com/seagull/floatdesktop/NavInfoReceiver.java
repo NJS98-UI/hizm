@@ -17,8 +17,10 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * 数据源（反编译 base_net classes2/5 坐实）：vivo.car.networking 的
  * UCarMapService（action=ucar.service.MAP_SERVICE）只收三个手机版地图
  * （minimap / BaiduMap / tencent.map）经 showNavInfo 推来的 Bundle，由
- * g6.e（UCarMapInfo）解析成统一字段。XposedEntry.hookVivoNavInfo 在
- * vivo 进程 hook g6.e.a(Bundle) after，把字段广播过来（ACTION_NAV_INFO）。
+ * g6.e（UCarMapInfo）解析成统一字段。历史版本曾用 LSPosed 模块（XposedEntry.
+ * hookVivoNavInfo）在 vivo 进程 hook g6.e.a(Bundle) after 把字段广播过来；
+ * 悬浮桌面版已拆除 LSPosed，此数据源仅当宿主带模块时才有包 —— 正路是
+ * 高德 AUTONAVI_STANDARD_BROADCAST_SEND（AmapProtocolClient）。
  *
  * 本类做三件事：
  *   ① 静态注册广播（MediaListenerService.onCreate 调一次，常驻）；
@@ -176,8 +178,8 @@ public final class NavInfoReceiver {
             f.addAction(Constants.ACTION_NAV_INFO);
             f.addAction(Constants.ACTION_NAV_CLEAR);
             if (android.os.Build.VERSION.SDK_INT >= 33) {
-                // 批次 XN8 修 P0-2：发送方在高德进程（XposedEntry hookAmapUcar/
-                // hookAmapAutoGuide 的 sendBroadcast），是跨应用广播——
+                // 批次 XN8 修 P0-2：发送方在其他应用进程（历史 XposedEntry hook
+                // 时代的跨应用广播，现 AmapProtocolClient 同样跨应用）——
                 // RECEIVER_NOT_EXPORTED 只放行同 uid/系统源，A13+ 上整条
                 // NB2/NB4 导航数据链静默全灭。必须 EXPORTED（对照
                 // HookDiagnostics 同类跨应用通道的正确写法）。

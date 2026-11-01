@@ -1232,30 +1232,9 @@ public class SettingsSectionActivity extends BaseActivity {
         });
         note("隐藏系统栏需要平台签名，公开版不可达，对应入口不显示。");
 
-        // 批次 B3-R：应用内密度（车机显示适配）。root setprop 写
-        // persist.seagull.car.density，Xposed 模块（H6）在车机应用进程内覆写
-        // DisplayMetrics，应用重启生效。wm 级覆盖废弃：本机 resolutiontuner
-        // 调度器会秒级打回 wm reset，wm 路线根本写不住（实测）。
-        if (!Caps.hasRoot()) return;   // 无 root 直接整段没有
-        sectionLabel("车机显示适配 · 应用内密度（root）");
-        int curDpi = 0;
-        try {
-            String dv = SysOps.getProp(XposedEntry.PROP_DENSITY);
-            if (!dv.isEmpty()) curDpi = Integer.parseInt(dv);
-        } catch (Throwable ignored) {
-        }
-        final int curDpiF = curDpi;   // lambda 捕获要 effectively final
-        actionRow("车机应用密度", curDpi == 0 ? "关闭（不改应用内密度）" : "当前 " + curDpi + " dpi", v ->
-                inputDialog("密度 DPI（0=关闭；常用 160/213/240）", curDpiF == 0 ? "" : String.valueOf(curDpiF), val -> {
-                    int nv;
-                    try { nv = Integer.parseInt(val.trim()); } catch (Throwable tt) { toast("格式不对，得是数字"); return; }
-                    if (nv < 0 || nv > 960) { toast("范围 0–960（0=关闭）"); return; }
-                    SysOps.R r = SysOps.setProp(XposedEntry.PROP_DENSITY, String.valueOf(nv));
-                    toast(r.ok ? "已写入，重开车机应用生效" : "需要 root 通道：" + r.out);
-                    if (r.ok) render();
-                }));
-        note("改的是应用内密度（Xposed hook 覆写 DisplayMetrics），不动系统分辨率；"
-                + "0 = 关闭，车机应用按设备真实密度渲染。");
+        // 批次 B3-R「应用内密度」已随 LSPosed 模块拆除一并移除：
+        // 它写 persist.seagull.car.density 由 Xposed hook 覆写 DisplayMetrics
+        // 消费，悬浮桌面版没有 hook 进程，保留只会是死开关。
     }
 
         private void applyKeepScreenOn() {
@@ -1804,8 +1783,6 @@ public class SettingsSectionActivity extends BaseActivity {
         actionRow("当前窗口档位", Caps.levelName(Caps.level(this)), null);
         actionRow("虚拟屏（L3）", Caps.canVirtualDisplay(this) ? "可用"
                 : "不可用 —— 需 uid=1000。root 侧方案：把本应用装进 /system/priv-app", null);
-        actionRow("LSPosed 模块自检", "不用抓日志：查模块有没有注入高德 / 网易云 / SystemUI",
-                v -> runLspCheck());
         actionRow("root 桥接快照", "守护进程 watch / 拦截 / 武装 / 持有屏（K1 R11 · K3 R7）", v -> {
             new Thread(() -> {
                 final String s = PrivClient.state();   // 可能 fork su，后台线程跑
@@ -2022,99 +1999,9 @@ public class SettingsSectionActivity extends BaseActivity {
         }).start();
     }
 
-    /* ------------------------- LSPosed 模块自检 ------------------------- */
-
-    /**
-     * 「模块到底有没有被注入」的自检（批次 Z）。用户侧不便抓 logcat，就把这件事搬到
-     * 应用内：root 跑一次 logcat 只看 SeagullLsp 标签，据此判断模块有没有进各目标进程，
-     * 并给出下一步该点哪里。前提：本次开机后至少打开过一次目标应用 —— 模块在它进程里
-     * 跑过才会有日志。
-     */
-    private void runLspCheck() {
-        toast("正在自检…");
-        new Thread(() -> {
-            final String rep = lspCheckReport();
-            runOnUiThread(() -> msgDialog("LSPosed 模块自检", rep));
-        }).start();
-    }
-
-    private String lspCheckReport() {
-        StringBuilder sb = new StringBuilder();
-
-        String mgr = Caps.exec("pm list packages 2>/dev/null | grep -iE 'lsposed|edxposed|xposed'");
-        boolean lspFound = mgr != null && !mgr.trim().isEmpty();
-        sb.append("① 框架\t").append(lspFound
-                        ? "已发现 " + mgr.trim().replace('\n', ' ')
-                        : "未发现 LSPosed / Xposed —— 模块不可能生效，先装框架")
-                .append('\n');
-
-        String conf = Caps.exec("find /data/adb/lspd -iname '*seagull*' 2>/dev/null | head -5");
-        sb.append("② 模块记录\t").append(conf != null && !conf.trim().isEmpty()
-                        ? conf.trim().replace('\n', ' ')
-                        : "未找到（模块可能没启用，或 LSPosed 没扫到本包）")
-                .append('\n');
-
-        String sw = Caps.exec("getprop persist.seagull.wf");
-        String ori = Caps.exec("getprop persist.seagull.wf.orientation");
-        sb.append("③ 空气开关\tpersist.seagull.wf=")
-                .append(sw == null || sw.trim().isEmpty() ? "(空=默认开)" : sw.trim())
-                .append("  wf.orientation=")
-                .append(ori == null || ori.trim().isEmpty() ? "(空=默认横屏)" : ori.trim())
-                .append('\n');
-
-        String log = Caps.exec("logcat -d -s SeagullLsp 2>/dev/null | tail -n 40");
-        String logTxt = log == null ? "" : log.trim();
-        sb.append("\n④ 模块日志（logcat -s SeagullLsp 末 40 行）\n");
-        sb.append(logTxt.isEmpty() ? "  <空 —— 一条模块日志都没有>" : logTxt).append('\n');
-
-        sb.append("\n⑤ 结论\n");
-        boolean hitAmap = logTxt.contains("handleLoadPackage: com.autonavi.minimap");
-        boolean hitNet = logTxt.contains("handleLoadPackage: com.netease.cloudmusic");
-        boolean hitSys = logTxt.contains("handleLoadPackage: com.android.systemui");
-        if (!lspFound) {
-            sb.append("  没检测到 LSPosed：先装框架（Zygisk / Riru 版），重启后再自检。\n");
-        } else if (logTxt.isEmpty()) {
-            sb.append("  模块没被注入任何进程。按顺序处理：\n");
-            sb.append("   1) LSPosed 管理器 → 模块 → 启用「海鸥桌面」；\n");
-            sb.append("   2) 进它的「作用域」，勾上：\n");
-            sb.append("      com.autonavi.minimap（高德）\n");
-            sb.append("      com.netease.cloudmusic 与 com.netease.cloudmusic.iot（网易云）\n");
-            sb.append("      com.android.systemui\n");
-            sb.append("   3) 保存后强杀高德 / 网易云再重开，回来再点一次自检。\n");
-            sb.append("  注：作用域是「启用那一刻」快照的，之前没勾的包要手动补勾。\n");
-        } else {
-            sb.append("  模块已加载。\n");
-            sb.append("   高德进程  : ").append(hitAmap
-                    ? "已注入 ✓" : "未注入 ✗（作用域没勾 com.autonavi.minimap）").append('\n');
-            sb.append("   网易云进程: ").append(hitNet
-                    ? "已注入 ✓" : "未注入 ✗（补勾 com.netease.cloudmusic[.iot]）").append('\n');
-            sb.append("   SystemUI : ").append(hitSys
-                    ? "已注入 ✓" : "未注入 ✗（补勾 com.android.systemui）").append('\n');
-            if (logTxt.contains("H1 失败") || logTxt.contains("H2 失败")
-                    || logTxt.contains("H3 失败")) {
-                sb.append("  日志里出现了「H1/H2/H3 失败」，按行尾异常信息处理。\n");
-            } else if (hitAmap) {
-                sb.append("  方向劫持就绪标志：日志里的「H2 hookOrientationOverride OK -> 0」（0=横屏）。\n");
-            }
-            // C0 总闸是否真的在干活（批次 AG）：出现「C0 注入」= 应用内跳转已被
-            // 钉回虚拟屏；一次都没有 = 模块没注入目标进程，或跳转没发生在虚拟屏里。
-            int c0 = countStr(logTxt, "C0 注入");
-            sb.append("   displayId 注入: ").append(c0).append(" 次")
-                    .append(c0 > 0 ? " ✓（画布内跳转已被钉住）"
-                            : "（0 次：模块未注入目标进程，或还没在画布里点过页面）")
-                    .append('\n');
-        }
-        sb.append("\n前提：本次开机后至少打开过一次目标应用，模块在它进程里跑过才有日志。\n");
-        return sb.toString();
-    }
-
-    /** 子串计数（自检报告用：数「C0 注入」出现的次数）。 */
-    private static int countStr(String s, String sub) {
-        if (s == null || sub == null || sub.isEmpty()) return 0;
-        int n = 0, from = 0;
-        while ((from = s.indexOf(sub, from)) >= 0) { n++; from += sub.length(); }
-        return n;
-    }
+    /* ------------------------- LSPosed 模块自检（已拆除） -------------------------
+     * 原 runLspCheck/lspCheckReport 随 LSPosed 模块拆除一并移除：
+     * 模块、hook、SeagullLsp 日志都不存在了，自检没有可检对象。 */
 
     /** 17.3 检查更新：打 GitHub releases/latest，跟本机 versionName 比。 */
     private void checkUpdate() {

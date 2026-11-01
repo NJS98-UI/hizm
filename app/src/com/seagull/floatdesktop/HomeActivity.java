@@ -1263,9 +1263,8 @@ public class HomeActivity extends BaseActivity implements AppGridPage.Host {
 
     @Override public void onUserLeaveHint() {
         super.onUserLeaveHint();
-        // 用户按 Home 离开桌面时自动进系统画中画。
-        // 这与 XposedEntry 里目标应用的 onUserLeaveHint hook 配合：
-        // 目标应用进 PiP（SystemUI hook 缩放到 60%），桌面自身也可进 PiP（pipBox 显示精简视图）。
+        // 用户按 Home 离开桌面时自动进系统画中画（历史 LSPosed 路线已拆除，
+        // 目标应用不再被 hook 进 PiP；桌面自身精简 PiP 视图保留）。
         enterPip(null);
     }
 
