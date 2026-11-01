@@ -1278,18 +1278,26 @@ public class SettingsSectionActivity extends BaseActivity {
                 String[] items = new String[n + 1];
                 items[0] = "（解绑 · 清空此槽位）";
                 for (int i = 0; i < n; i++) items[i + 1] = labels.get(i);
-                new android.app.AlertDialog.Builder(this)
+                android.app.AlertDialog dlg = new android.app.AlertDialog.Builder(this)
                         .setTitle("槽位 " + slot + " · 选择应用")
                         .setItems(items, (d, which) -> {
                             String sel = which == 0 ? null : pkgs.get(which - 1);
                             LauncherModel m = new LauncherModel(this, false);
                             if (slot == 1) m.slotPkg1 = sel; else m.slotPkg2 = sel;
                             m.save();
+                            // 悬浮版应用（自带悬浮窗）：绑定即拉起，应用自己悬浮全画面
+                            if (sel != null && SlotCard.isLiveApp(sel)) {
+                                AppLaunch.launch(this, sel);
+                            }
                             FloatSlotsService.reload(this);
                             render();
                         })
                         .setNegativeButton("取消", null)
-                        .show();
+                        .create();
+                // 选择器防遮挡：悬浮窗盖在弹层上面没法选 —— 开前收起、关后恢复
+                dlg.setOnShowListener(d -> FloatSlotsService.hideForPicker(this));
+                dlg.setOnDismissListener(d -> FloatSlotsService.ensure(this));
+                dlg.show();
             });
         }, "seagull-pickapp").start();
     }

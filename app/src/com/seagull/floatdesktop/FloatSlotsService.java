@@ -95,10 +95,26 @@ public class FloatSlotsService extends Service implements SlotCard.Listener {
         // 画布还没量出矩形（桌面还没布局）时退默认卡尺寸，布局回调随后贴框修正
         int[] r = PipBoard.SLOT_RECT[slot - 1];
         boolean framed = r != null && r[2] > 0 && r[3] > 0;
-        int w = framed ? r[2] : SlotCard.cardW(this);
-        int h = framed ? r[3] : SlotCard.cardH(this);
+        boolean live = SlotCard.isLiveApp(pkg);
+        int w, h;
+        if (live) {
+            // 悬浮版应用：海鸥只挂一个小把手（应用自己悬浮全画面）
+            w = dp(150);
+            h = dp(40);
+        } else {
+            w = framed ? r[2] : SlotCard.cardW(this);
+            h = framed ? r[3] : SlotCard.cardH(this);
+        }
         WindowManager.LayoutParams lp = FloatHost.lp(w, h, FloatHost.MODE_TAPPABLE);
-        if (framed) {
+        if (live) {
+            // 把手默认位：画布矩形底部中间（画布没量出来时退屏幕底部中间）
+            int sx = getResources().getDisplayMetrics().widthPixels;
+            int sy = getResources().getDisplayMetrics().heightPixels;
+            int bx = framed ? r[0] + (r[2] - w) / 2 : (sx - w) / 2;
+            int by = framed ? r[1] + r[3] - h - dp(8) : sy - h - dp(60);
+            lp.x = Math.max(0, bx);
+            lp.y = Math.max(0, by);
+        } else if (framed) {
             lp.x = r[0];
             lp.y = r[1];
         }
@@ -107,8 +123,8 @@ public class FloatSlotsService extends Service implements SlotCard.Listener {
         if (!ok) {
             // 权限真没了：不能静默 —— 引导页由用户从设置页进（OverlayPermissionActivity）
             Log.w(TAG, "slot" + slot + " 挂载失败（overlay 权限缺失？）");
-        } else if (framed) {
-            card.refreshMapRect();   // 真画面矩形 = 画布矩形
+        } else if (framed && !live) {
+            card.refreshMapRect();   // 真画面矩形 = 画布矩形（把手无真画面）
         }
     }
 
@@ -178,6 +194,28 @@ public class FloatSlotsService extends Service implements SlotCard.Listener {
     }
 
     /**
+     * 选择器防遮挡：打开「选择应用」弹层前收起悬浮窗（摘卡+closemap），
+     * 不动 LAST_FG —— dismiss 后 ensure() 即恢复贴框。PipBoard.showPicker /
+     * SettingsSectionActivity.pickApp / HomeActivity 选择器统一接线。
+     */
+    public static void hideForPicker(Context ctx) {
+        FloatSlotsService svc = INSTANCE;
+        if (svc == null) return;
+        try {
+            LauncherModel m = new LauncherModel(ctx, false);
+            svc.release(svc.card1);
+            svc.card1 = null;
+            svc.release(svc.card2);
+            svc.card2 = null;
+            FloatHost.detach("slot1");
+            FloatHost.detach("slot2");
+            if (m.slotMapDirect) AmapMapDirect.close(ctx);
+        } catch (Throwable t) {
+            Log.w(TAG, "hideForPicker: " + t.getMessage());
+        }
+    }
+
+    /**
      * 离开桌面收起（桌面级保险，不依赖无障碍）：HomeActivity.onUserLeaveHint 直调。
      * 无障碍没开/事件丢失时这条也兜得住 —— 离开桌面就摘卡 + closemap，绝不遮别的界面。
      */
@@ -215,6 +253,15 @@ public class FloatSlotsService extends Service implements SlotCard.Listener {
             RECT_PEND[slot - 1] = null;
             SlotCard card = slot == 1 ? svc.card1 : svc.card2;
             if (card == null) return;
+            if (SlotCard.isLiveApp(card.boundPkg())) {
+                // 悬浮版应用把手：贴画布矩形底部中间（不占整框，画面归应用）
+                int hw = sdp(ctx, 150), hh = sdp(ctx, 40);
+                FloatHost.updateRect(ctx, "slot" + slot,
+                        r[0] + Math.max(0, (r[2] - hw) / 2),
+                        r[1] + Math.max(0, r[3] - hh - sdp(ctx, 8)),
+                        hw, hh);
+                return;
+            }
             FloatHost.updateRect(ctx, "slot" + slot, x, y, w, h);
             card.refreshMapRect();   // 真画面矩形跟随
         };
@@ -227,6 +274,11 @@ public class FloatSlotsService extends Service implements SlotCard.Listener {
 
     private int dp(float v) {
         return (int) (getResources().getDisplayMetrics().density * v + 0.5f);
+    }
+
+    /** 静态场景（syncSlotRect 的 RECT_PEND 回调）用的密度换算。 */
+    private static int sdp(Context c, float v) {
+        return (int) (c.getResources().getDisplayMetrics().density * v + 0.5f);
     }
 
     private static Notification buildNoti(Context ctx) {

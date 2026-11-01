@@ -2310,6 +2310,10 @@ public final class PipBoard extends LinearLayout {
                 })
                 .setNegativeButton("关闭", null)
                 .create();
+        // 选择器防遮挡：悬浮窗（地图真画面/槽卡）盖在弹层上面没法选 ——
+        // 打开前收起，关掉后恢复贴框
+        dlg.setOnShowListener(d -> FloatSlotsService.hideForPicker(act));
+        dlg.setOnDismissListener(d -> FloatSlotsService.ensure(act));
         // dialog 建好后挂到每一行上，点完即关
         for (int i = 1; i < col.getChildCount(); i++) col.getChildAt(i).setTag(dlg);
         dlg.show();
@@ -2346,6 +2350,16 @@ public final class PipBoard extends LinearLayout {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putString("mirror_pkg" + which, v).apply();
         if (which >= 1 && which <= 2) PKG_CACHE[which] = v;
+        // 悬浮版应用（自带悬浮窗）：绑定那一刻拉起 —— 应用自己悬浮出全画面，
+        // 海鸥只挂把手；解绑（空包名）不拉。加载器在后台线程，拉起丢主线程。
+        if (!v.isEmpty() && SlotCard.isLiveApp(v)) {
+            android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+            h.postDelayed(() -> {
+                try { AppLaunch.launch(ctx.getApplicationContext(), v); }
+                catch (Throwable ignored) {
+                }
+            }, 400);
+        }
         // 批次 XN：槽1 绑定变了 → 导航信源立即重仲裁（navFollowPip 开时切源/启停 AN）。
         if (which == 1) NavSource.onSlotBindingChanged(ctx);
     }

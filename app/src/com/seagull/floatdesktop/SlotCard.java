@@ -27,6 +27,20 @@ public class SlotCard extends View implements
     public static final int TYPE_NAV = 0;
     public static final int TYPE_MEDIA = 1;
     public static final int TYPE_GENERIC = 2;
+    /** 悬浮版应用（自带悬浮窗的应用）：海鸥只出小把手拉起，界面由应用自己悬浮。 */
+    public static final int TYPE_LIVEAPP = 3;
+
+    /**
+     * 悬浮版应用名单：这些应用修改/定制版自带悬浮窗（启动后在应用内开悬浮
+     * 即挂 TYPE_APPLICATION_OVERLAY 全画面），海鸥不画大卡挡它 —— 只出把手。
+     *  · cn.toside.music.mobile   LX 音乐悬浮版（桌面歌词/悬浮播放器）
+     *  · com.netease.cloudmusic.iot  网易云车机悬浮版（悬浮播放器）
+     */
+    public static boolean isLiveApp(String pkg) {
+        if (pkg == null) return false;
+        return pkg.equals("cn.toside.music.mobile")
+                || pkg.startsWith("com.netease.cloudmusic.iot");
+    }
 
     /** 卡片默认尺寸（px，构建时按密度算）。 */
     public static int cardW(Context c) { return dp(c, 300); }
@@ -118,9 +132,10 @@ public class SlotCard extends View implements
 
     public String boundPkg() { return pkg; }
 
-    /** 包名 → 槽卡类型（车机地图/媒体名单）。 */
+    /** 包名 → 槽卡类型（悬浮版名单 > 车机地图/媒体名单）。 */
     public static int typeOf(String pkg) {
         if (pkg == null) return TYPE_GENERIC;
+        if (isLiveApp(pkg)) return TYPE_LIVEAPP;   // 先于 MEDIA（网易云 iot 前缀重叠）
         if (pkg.startsWith("com.autonavi.") || pkg.equals("com.baidu.BaiduMap")
                 || pkg.startsWith("com.baidu.naviauto") || pkg.startsWith("com.baidu.BaiduNavi")
                 || pkg.startsWith("com.tencent.map")) return TYPE_NAV;
@@ -197,10 +212,28 @@ public class SlotCard extends View implements
 
         if (type == TYPE_NAV) drawNav(cv, w, h);
         else if (type == TYPE_MEDIA) drawMedia(cv, w, h);
+        else if (type == TYPE_LIVEAPP) drawLiveApp(cv, w, h);
         else drawGeneric(cv, w, h);
 
         // 右上角 ×（热区见 onTouchEvent）
         cv.drawText("×", w - dp(18), dp(20), close);
+    }
+
+    /**
+     * 悬浮版应用把手：半透明圆角条（应用名），其余全透明 ——
+     * 应用自己的悬浮窗全画面显示，把手只是「回桌面时的控制柄」。
+     */
+    private void drawLiveApp(Canvas cv, int w, int h) {
+        float bh = dp(30);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(0xB3162732);
+        cv.drawRoundRect(new RectF(dp(8), h - bh - dp(6), w - dp(8), h - dp(6)),
+                bh / 2f, bh / 2f, p);
+        Paint t = new Paint(Paint.ANTI_ALIAS_FLAG);
+        t.setColor(0xFFFFFFFF);
+        t.setTextSize(dp(14));
+        t.setTextAlign(Paint.Align.CENTER);
+        cv.drawText("▶ " + null2dash(label), w / 2f, h - dp(14), t);
     }
 
     private void drawNav(Canvas cv, int w, int h) {
