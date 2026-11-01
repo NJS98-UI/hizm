@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  海鸥授权管理端（批次 E3）
+  独立 APK：只带管理员密码，**不含任何 Cloudflare 凭据**（见 docs/LICENSE-PLAN §8）。
+  与桌面端不同包名，可与桌面共存安装。
+-->
+<!-- 版本号不写在这里：由 admin/build.sh 用 aapt2 的 version-code / version-name 参数注入。
+     写死在 manifest 里 aapt2 会认死值，CI 的 versionName 就永远是 1.0。
+     注意：XML 注释里不能出现连续两个减号，所以这里不写参数全名。 -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.seagull.licadmin">
+
+    <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="33" />
+
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <application
+        android:label="海鸥授权管理"
+        android:icon="@android:drawable/sym_def_app_icon"
+        android:allowBackup="false"
+        android:usesCleartextTraffic="false">
+
+        <activity
+            android:name=".AdminActivity"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|keyboardHidden|uiMode">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

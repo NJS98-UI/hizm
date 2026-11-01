@@ -1,0 +1,4 @@
+com.seagull.floatdesktop.XposedEntry
+com.seagull.floatdesktop.AmapHookEntry
+com.example.gaodehook.HookEntry
+com.example.wangyihook.HookEntry
