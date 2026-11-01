@@ -1774,6 +1774,8 @@ public class SettingsSectionActivity extends BaseActivity {
                 }));
 
         sectionLabel("能力");
+        actionRow("悬浮权限引导", "无 root 装机：GUI/ADB 双路开悬浮窗+无障碍+通知监听",
+                v -> startActivity(new android.content.Intent(this, OverlayPermissionActivity.class)));
         actionRow("root 通道", Caps.rootWho(), v -> {
             new Thread(() -> {
                 Caps.hasRoot();

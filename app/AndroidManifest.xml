@@ -109,6 +109,13 @@
             </intent-filter>
         </activity>
 
+        <!-- P0 悬浮权限引导页：无 root 装机的 GUI/ADB 双路说明书 -->
+        <activity
+            android:name=".OverlayPermissionActivity"
+            android:exported="false"
+            android:label="悬浮权限引导"
+            android:configChanges="keyboardHidden|orientation|screenSize" />
+
         <activity
             android:name=".SettingsActivity"
             android:exported="false"

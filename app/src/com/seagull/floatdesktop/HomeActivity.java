@@ -150,6 +150,8 @@ public class HomeActivity extends BaseActivity implements AppGridPage.Host {
         }
         // 批次 W4：收 hook 进程（高德/网易云）的注入心跳，RootPanel 诊断行用
         HookDiagnostics.register(this);
+        // P0：root 在位 → 自动静默授权全部权限 + 保活（内部版本幂等，不重复刷）
+        RootGate.ensureAll(this);
     }
 
     /**

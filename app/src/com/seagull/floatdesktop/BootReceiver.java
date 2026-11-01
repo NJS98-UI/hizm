@@ -31,6 +31,7 @@ public class BootReceiver extends BroadcastReceiver {
             Log.w(TAG, "拉起悬浮球失败", t);
         }
         KeepAliveService.ensure(ctx);   // KB18：保活前台服务（常驻通知）
+        RootGate.ensureAll(ctx);        // P0：root 自动授权全套（内部幂等）
     }
 
     private void toHome(Context ctx) {

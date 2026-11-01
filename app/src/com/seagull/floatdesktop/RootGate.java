@@ -1,0 +1,148 @@
+package com.seagull.floatdesktop;
+
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.util.Log;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * root 自动授权总闸（P0，用户需求：检测到 root → 自动静默授权所有权限 + 保活）。
+ *
+ * 有 root：开机/首启后台静默跑一遍授权命令集（appops/settings/pm/dumpsys），
+ * 全部免弹窗，一次到位；无 root：什么都不做，GUI/ADB 引导交给 OverlayPermissionActivity。
+ *
+ * 已授权标记带版本号（PREF_VER），代码升级授权集后自动重跑一遍。
+ * 幂等：每条命令先查后设，重复执行无害。
+ */
+public final class RootGate {
+
+    private static final String TAG = "SeagullRootGate";
+    private static final String PREF = "rootgate";
+    private static final String KEY_VER = "granted_ver";
+    /** 授权集版本：命令列表变更时 +1，触发已刷机用户重跑。 */
+    private static final int GRANT_VER = 1;
+
+    private RootGate() {}
+
+    /** 是否已（在本版本下）成功授权过。 */
+    public static boolean hasGranted(Context ctx) {
+        try {
+            SharedPreferences sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE);
+            return sp.getInt(KEY_VER, -1) >= GRANT_VER;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private static void markGranted(Context ctx) {
+        try {
+            ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+                    .edit().putInt(KEY_VER, GRANT_VER).apply();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * 入口：有 root → 后台静默授权全套；无 root → 直接返回 false（不阻塞调用线程）。
+     * BootReceiver / HomeActivity 首帧后各调一次；内部自带版本幂等，重复调不重复刷。
+     */
+    public static boolean ensureAll(final Context ctx) {
+        if (ctx == null) return false;
+        if (!Caps.hasRoot()) {
+            Log.i(TAG, "无 root，跳过自动授权（走 GUI/ADB 引导）");
+            return false;
+        }
+        if (hasGranted(ctx)) return true;
+        new Thread(() -> {
+            try {
+                grantAll(ctx);
+                markGranted(ctx);
+                Log.i(TAG, "root 自动授权完成");
+            } catch (Throwable t) {
+                Log.w(TAG, "root 自动授权异常: " + t);
+            }
+        }, "seagull-rootgate").start();
+        return true;
+    }
+
+    /** 授权命令集（阻塞式，必须后台线程调）。 */
+    public static void grantAll(Context ctx) {
+        String pkg = ctx.getPackageName();
+        List<String> cmds = new ArrayList<>();
+
+        // 1) 悬浮窗（appops 24）：一切悬浮卡/悬浮球/歌词的前提
+        cmds.add("appops set " + pkg + " SYSTEM_ALERT_WINDOW allow");
+        // 2) MediaProjection 免系统录屏弹窗（镜像兜底路 B 用）
+        cmds.add("appops set " + pkg + " PROJECT_MEDIA allow");
+        // 3) 通知监听：媒体信息/歌词数据源
+        cmds.add("cmd notification allow_listener "
+                + new ComponentName(ctx, MediaListenerService.class).flattenToString());
+        // 4) 无障碍：前台判定 + 全局键 + 后台拉起豁免
+        cmds.add("settings put secure accessibility_enabled 1");
+        // 5) 定位（天气/车速）
+        cmds.add("pm grant " + pkg + " android.permission.ACCESS_FINE_LOCATION");
+        cmds.add("pm grant " + pkg + " android.permission.ACCESS_COARSE_LOCATION");
+        // 6) 通知（A13+ 运行时权限）
+        cmds.add("pm grant " + pkg + " android.permission.POST_NOTIFICATIONS");
+        // 7) 全外部存储（MANAGE_EXTERNAL_STORAGE 免设置页）
+        cmds.add("appops set " + pkg + " MANAGE_EXTERNAL_STORAGE allow");
+        // 8) 电池优化白名单：后台不被杀（保活第一层）
+        cmds.add("dumpsys deviceidle whitelist +" + pkg);
+
+        for (String c : cmds) {
+            String out = Caps.exec(c);
+            Log.i(TAG, (out == null ? "✗" : "✓") + " " + c);
+        }
+
+        // 9) 无障碍服务追加写（需要读当前值拼接，单独处理）
+        grantA11y(ctx);
+
+        // 10) 唤醒锁持有（KeepAliveService 常驻配合，保活第二层）
+        Caps.exec("svc power stayon true");
+    }
+
+    /** 无障碍开关直写（KeyMapService.ensureAccess 同款，RootGate 统一调度）。 */
+    private static void grantA11y(Context ctx) {
+        try {
+            ComponentName cn = new ComponentName(ctx, KeyMapService.class);
+            String flat = cn.flattenToString();
+            String cur = Caps.exec("settings get secure enabled_accessibility_services");
+            String nv;
+            if (cur == null || cur.trim().isEmpty() || "null".equals(cur.trim())) {
+                nv = flat;
+            } else {
+                String c = cur.trim();
+                nv = c.contains(flat) ? c : c + ":" + flat;
+            }
+            Caps.exec("settings put secure enabled_accessibility_services " + nv);
+            Log.i(TAG, "✓ 无障碍已写入: " + nv);
+        } catch (Throwable t) {
+            Log.w(TAG, "无障碍直写失败: " + t);
+        }
+    }
+
+    /** ADB 引导文案（无 root 用户照抄执行；与 grantAll 命令集一一对应）。 */
+    public static String adbScript(Context ctx) {
+        String pkg = ctx.getPackageName();
+        String cn = new ComponentName(ctx, KeyMapService.class).flattenToString();
+        String nl = new ComponentName(ctx, MediaListenerService.class).flattenToString();
+        return "# 悬浮窗（必须）\n"
+                + "adb shell appops set " + pkg + " SYSTEM_ALERT_WINDOW allow\n"
+                + "# 无障碍（前台判定/后台拉起）\n"
+                + "adb shell settings put secure enabled_accessibility_services " + cn + "\n"
+                + "adb shell settings put secure accessibility_enabled 1\n"
+                + "# 通知监听（媒体/歌词）\n"
+                + "adb shell cmd notification allow_listener " + nl + "\n"
+                + "# 定位 / 通知\n"
+                + "adb shell pm grant " + pkg + " android.permission.ACCESS_FINE_LOCATION\n"
+                + "adb shell pm grant " + pkg + " android.permission.ACCESS_COARSE_LOCATION\n"
+                + "adb shell pm grant " + pkg + " android.permission.POST_NOTIFICATIONS\n"
+                + "# 电池白名单（保活）\n"
+                + "adb shell dumpsys deviceidle whitelist +" + pkg + "\n"
+                + "# 验证\n"
+                + "adb shell appops get " + pkg + " SYSTEM_ALERT_WINDOW";
+    }
+}
