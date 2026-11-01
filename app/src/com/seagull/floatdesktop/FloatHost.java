@@ -112,11 +112,9 @@ public final class FloatHost {
 
     /**
      * remove+add 原参数重挂：把窗口重新压到同层最上（高德地图回前台后调）。
-     *
-     * 崩溃修复（crumb.log NPE @ ViewRootImpl.performTraversals）：同帧内
-     * removeViewImmediate → addView 同一个 View，部分 ROM 上 ViewRootImpl
-     * 状态残留，下一帧 traversal 拿到 null context 直接崩。改为跨一帧重挂
-     * （60ms），期间调用方对 LIVE 登记不变，重复 raise 幂等。
+     * 崩溃修复（crumb.log NPE @ ViewRootImpl.performTraversals 实锤）：同帧内
+     * removeViewImmediate → addView 同一个 View，部分 ROM 上 ViewRootImpl 状态
+     * 残留，下一帧 traversal 拿 null context 直接崩 —— 改为跨一帧（60ms）重挂。
      */
     public static synchronized boolean raise(String key) {
         Entry e = LIVE.get(key);

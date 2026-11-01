@@ -63,12 +63,6 @@ public class SettingsSectionActivity extends BaseActivity {
             try { Caps.canVirtualDisplay(this); } catch (Throwable ignore) {}
         }, "seagull-capwarm").start();
         render();
-        // 悬浮应用槽控制条/长按卡槽直跳：pick_slot>0 → 停留本分节，延迟等首帧渲染完自动弹该槽选择器
-        int pick = getIntent().getIntExtra("pick_slot", 0);
-        if (pick == 1 || pick == 2) {
-            new android.os.Handler(android.os.Looper.getMainLooper())
-                    .postDelayed(() -> { if (!dead()) pickApp(pick); }, 400);
-        }
     }
 
     @Override protected void onResume() {
@@ -1860,8 +1854,8 @@ public class SettingsSectionActivity extends BaseActivity {
                 v -> pickApp(1));
         actionRow("槽位 2 · 应用", slotLabel(model.slotPkg2),
                 v -> pickApp(2));
-        note("槽卡交互：单击=打开应用；长按卡槽=换应用（弹选择器）；真画面/注入版界面挂进画框后，"
-                + "槽卡缩成右上角控制条（⇄ 换应用 · × 关槽）。");
+        note("槽卡悬浮在桌面之上：单击打开应用、长按拖动位置、右上 × 解绑。"
+                + "绑地图/音乐类 App 自动变成导航 HUD / 媒体歌词卡。");
         if ("com.autonavi.amapauto".equals(model.slotPkg1)
                 || "com.autonavi.amapautoys".equals(model.slotPkg1)
                 || "com.autonavi.amapauto".equals(model.slotPkg2)
