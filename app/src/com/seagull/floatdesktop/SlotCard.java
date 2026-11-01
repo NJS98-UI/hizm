@@ -1,0 +1,362 @@
+package com.seagull.floatdesktop;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.graphics.Typeface;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.WindowManager;
+
+/**
+ * 悬浮应用槽卡（悬浮桌面 P2 核心，自闭 AmapHud 渲染纪律 + FloatHomeChip 拖拽纪律）。
+ *
+ * 两个画中画窗口 → 两个自由绑定槽位，每个槽位一张自绘卡。按绑定 App 类型渲染：
+ *  · NAV    导航卡：AmapNavClient + NavInfoReceiver 双数据源，画 距离/路名/转向；
+ *  · MEDIA  媒体卡：Lyrics.Sink 画 歌名/歌手/当前歌词行；
+ *  · GENERIC 通用入口卡：图标 + 应用名，点击即启动。
+ * 交互：单击主体拉起 App（无障碍豁免通道）、长按拖动（位置记忆）、× 关闭槽位。
+ * 纪律：只有信息没有复杂控件；数据空态如实显示；正文不进 logcat。
+ */
+public class SlotCard extends View implements
+        AmapNavClient.Listener, NavInfoReceiver.Listener, Lyrics.Sink {
+
+    public static final int TYPE_NAV = 0;
+    public static final int TYPE_MEDIA = 1;
+    public static final int TYPE_GENERIC = 2;
+
+    /** 卡片默认尺寸（px，构建时按密度算）。 */
+    public static int cardW(Context c) { return dp(c, 300); }
+    public static int cardH(Context c) { return dp(c, 112); }
+
+    private final int slot;                 // 1 / 2
+    private final String pkg;
+    private final int type;
+    private final String label;
+    private final Listener listener;
+
+    /* 绘制资产 */
+    private final Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint txt = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint txtSub = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint txtBig = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint close = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint iconP = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private android.graphics.Bitmap appIcon;
+
+    /* 数据态 */
+    private AmapNavClient.NavState nav;         // 高德车机版服务线
+    private NavInfoReceiver.NavInfo navInfo;    // 广播线（vivo/其他地图）
+    private String mTitle, mArtist, mLyric;
+    private String status = "…";
+
+    public interface Listener { void onSlotClosed(int slot); }
+
+    public SlotCard(Context c, int slot, String pkg, Listener l) {
+        super(c);
+        this.slot = slot;
+        this.pkg = pkg;
+        this.listener = l;
+        this.type = typeOf(pkg);
+        this.label = appName(c, pkg);
+
+        int r = dp(c, 14);
+        bg.setColor(Color.argb(216, 20, 24, 30));
+        txt.setColor(Color.WHITE);
+        txt.setTypeface(Typeface.DEFAULT_BOLD);
+        txt.setTextSize(dp(c, 17));
+        txtSub.setColor(Color.argb(190, 255, 255, 255));
+        txtSub.setTextSize(dp(c, 14));
+        txtBig.setColor(Color.WHITE);
+        txtBig.setTypeface(Typeface.DEFAULT_BOLD);
+        txtBig.setTextSize(dp(c, 24));
+        close.setColor(Color.argb(150, 255, 255, 255));
+        close.setTextSize(dp(c, 14));
+        close.setStrokeWidth(dp(c, 2));
+        close.setStrokeCap(Paint.Cap.ROUND);
+        setLayerType(LAYER_TYPE_SOFTWARE, null);
+        try {
+            android.graphics.drawable.Drawable d = c.getPackageManager()
+                    .getApplicationIcon(pkg);
+            appIcon = android.graphics.drawable.BitmapDrawable.class.cast(d) != null
+                    ? ((android.graphics.drawable.BitmapDrawable) d).getBitmap() : null;
+            if (appIcon == null && d != null) {
+                // 非 bitmap 图标：画进一张位图备用
+                appIcon = android.graphics.Bitmap.createBitmap(
+                        dp(c, 44), dp(c, 44), android.graphics.Bitmap.Config.ARGB_8888);
+                Canvas cv = new Canvas(appIcon);
+                d.setBounds(0, 0, cv.getWidth(), cv.getHeight());
+                d.draw(cv);
+            }
+        } catch (Throwable ignored) {
+        }
+        /* 数据订阅（按类型） */
+        if (type == TYPE_NAV) {
+            AmapNavClient.get(c).addListener(this);
+            AmapNavClient.get(c).start(pkg);   // 绑的不是高德时静默失败，广播线仍可用
+            NavInfoReceiver.addSink(this);
+            NavInfoReceiver.register(c);
+            if (nav != null) onNavState(nav);
+        } else if (type == TYPE_MEDIA) {
+            Lyrics.addSink(this);
+            Lyrics.start(c);
+        }
+    }
+
+    public String boundPkg() { return pkg; }
+
+    /** 包名 → 槽卡类型（车机地图/媒体名单）。 */
+    public static int typeOf(String pkg) {
+        if (pkg == null) return TYPE_GENERIC;
+        if (pkg.startsWith("com.autonavi.") || pkg.equals("com.baidu.BaiduMap")
+                || pkg.startsWith("com.baidu.naviauto") || pkg.startsWith("com.baidu.BaiduNavi")
+                || pkg.startsWith("com.tencent.map")) return TYPE_NAV;
+        if (pkg.startsWith("com.netease.") || pkg.startsWith("com.tencent.qqmusic")
+                || pkg.startsWith("cn.kuwo.") || pkg.startsWith("com.kugou.")
+                || pkg.startsWith("com.ximalaya.") || pkg.startsWith("fm.xiami")
+                || pkg.startsWith("com.xiaoyutedge.") || pkg.startsWith("com.tencent.karaoke"))
+            return TYPE_MEDIA;
+        return TYPE_GENERIC;
+    }
+
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        raiseMapIfAny();
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        closeMapIfAny();
+        super.onDetachedFromWindow();
+    }
+
+    /** 高德真画面（P3）：槽卡矩形跟随（slotMapDirect 开 + 槽 1 + 高德）。 */
+    private void raiseMapIfAny() {
+        Context c = getContext();
+        try {
+            LauncherModel m = new LauncherModel(c, false);
+            if (slot == 1 && m.slotMapDirect && AmapMapDirect.placeable(pkg)) {
+                WindowManager.LayoutParams lp = FloatHost.params("slot1");
+                if (lp != null) {
+                    AmapMapDirect.show(c, lp.x, lp.y, lp.width, lp.height);
+                    return;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void closeMapIfAny() {
+        try {
+            if (slot == 1 && AmapMapDirect.placeable(pkg)) AmapMapDirect.close(getContext());
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 窗口位置变化后（拖完/raise 后）重发 showmap 跟随新矩形。 */
+    public void refreshMapRect() {
+        closeMapIfAny();
+        postDelayed(this::raiseMapIfAny, 60);
+    }
+
+    /* ---------------- 渲染 ---------------- */
+
+    @Override protected void onDraw(Canvas cv) {
+        int w = getWidth(), h = getHeight();
+        float r = dp(14);
+        cv.drawRoundRect(new RectF(0, 0, w, h), r, r, bg);
+
+        if (type == TYPE_NAV) drawNav(cv, w, h);
+        else if (type == TYPE_MEDIA) drawMedia(cv, w, h);
+        else drawGeneric(cv, w, h);
+
+        // 右上角 ×（热区见 onTouchEvent）
+        cv.drawText("×", w - dp(18), dp(20), close);
+    }
+
+    private void drawNav(Canvas cv, int w, int h) {
+        if (nav == null && navInfo == null) {
+            empty(cv, "导航未开始 · " + label, "等待地图广播 / 导航服务…");
+            return;
+        }
+        if (nav != null) {
+            // 第一行：本段剩余 + 路名；第二行：全程 剩余时间/距离；第三行：下一路名
+            cv.drawText(fmtDist(nav.segmentRemainM) + "  " + null2dash(nav.roadName),
+                    dp(14), dp(34), txtBig);
+            String eta = nav.routeRemainS > 0
+                    ? (nav.routeRemainS / 60) + " 分钟 · " + fmtDist(nav.routeRemainM)
+                    : null2dash(nav.nextRoadName);
+            cv.drawText(eta, dp(14), h - dp(38), txtSub);
+            cv.drawText("前往 " + null2dash(nav.nextRoadName), dp(14), h - dp(14), txt);
+        } else {
+            NavInfoReceiver.NavInfo i = navInfo;
+            String op = (i.dist.isEmpty() ? "" : i.dist + i.unit + " ") + i.op;
+            cv.drawText(op.isEmpty() ? label : op, dp(14), dp(34), txtBig);
+            if (!i.t1.isEmpty()) cv.drawText("进入 " + i.t1, dp(14), h - dp(14), txt);
+            if (!i.where.isEmpty()) cv.drawText(i.where, dp(14), h - dp(38), txtSub);
+        }
+    }
+
+    private void drawMedia(Canvas cv, int w, int h) {
+        if (mTitle == null) {
+            empty(cv, "媒体待播 · " + label, "车机开始播放后显示歌名与歌词");
+            return;
+        }
+        cv.drawText(mTitle, dp(14), dp(30), txt);
+        cv.drawText(null2dash(mArtist), dp(14), dp(52), txtSub);
+        cv.drawText(mLyric == null || mLyric.isEmpty() ? "♪ …" : mLyric,
+                dp(14), h - dp(16), txtBig);
+    }
+
+    private void drawGeneric(Canvas cv, int w, int h) {
+        int ix = dp(14), iy = (h - dp(44)) / 2;
+        if (appIcon != null) {
+            cv.drawBitmap(appIcon, null, new RectF(ix, iy, ix + dp(44), iy + dp(44)), iconP);
+        } else {
+            cv.drawRoundRect(new RectF(ix, iy, ix + dp(44), iy + dp(44)),
+                    dp(10), dp(10), txtSub);
+        }
+        cv.drawText(null2dash(label), ix + dp(56), iy + dp(20), txt);
+        cv.drawText("点击打开", ix + dp(56), iy + dp(40), txtSub);
+    }
+
+    private void empty(Canvas cv, String t, String s) {
+        int w = getWidth();
+        txt.setTextAlign(Paint.Align.CENTER);
+        txtSub.setTextAlign(Paint.Align.CENTER);
+        cv.drawText(t, w / 2f, getHeight() / 2f - dp(6), txt);
+        cv.drawText(s, w / 2f, getHeight() / 2f + dp(18), txtSub);
+        txt.setTextAlign(Paint.Align.LEFT);
+        txtSub.setTextAlign(Paint.Align.LEFT);
+    }
+
+    /* ---------------- 交互：单击启动 / 长按拖动 / × 关闭 ---------------- */
+
+    private float downX, downY;
+    private long downAt;
+    private boolean dragging;
+    private int winX, winY;
+
+    @Override public boolean onTouchEvent(MotionEvent ev) {
+        int w = getWidth();
+        WindowManager.LayoutParams lp = FloatHost.params("slot" + slot);
+        if (lp == null) return false;
+        switch (ev.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                downX = ev.getRawX();
+                downY = ev.getRawY();
+                winX = lp.x;
+                winY = lp.y;
+                downAt = System.currentTimeMillis();
+                return true;
+            case MotionEvent.ACTION_MOVE:
+                float dx = ev.getRawX() - downX, dy = ev.getRawY() - downY;
+                if (!dragging && Math.hypot(dx, dy) > dp(12)
+                        && System.currentTimeMillis() - downAt > 120) {
+                    dragging = true;
+                    // 拖拽解锁：临时允许本窗收 move（穿透档被 NOT_TOUCHABLE 压着时）
+                    FloatHost.updateFlags("slot" + slot, lp.flags & ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
+                }
+                if (dragging) {
+                    int[] p = FloatHost.clamp(getContext(),
+                            winX + (int) dx, winY + (int) dy, w, getHeight());
+                    FloatHost.updatePosition(getContext(), "slot" + slot, p[0], p[1]);
+                }
+                return true;
+            case MotionEvent.ACTION_UP:
+                if (dragging) {
+                    dragging = false;
+                    FloatHost.updateFlags("slot" + slot,
+                            FloatHost.MODE_TAPPABLE);
+                    refreshMapRect();   // 真画面矩形跟随新位置
+                    return true;
+                }
+                // 点了 ×：关槽
+                if (ev.getX() > w - dp(36) && ev.getY() < dp(36)) {
+                    if (listener != null) listener.onSlotClosed(slot);
+                    return true;
+                }
+                // 单击主体：拉起绑定的 App（无障碍豁免优先）
+                AppLaunch.launch(getContext(), pkg);
+                return true;
+            case MotionEvent.ACTION_CANCEL:
+                if (dragging) {
+                    dragging = false;
+                    FloatHost.updateFlags("slot" + slot, FloatHost.MODE_TAPPABLE);
+                }
+                return true;
+            default:
+                return super.onTouchEvent(ev);
+        }
+    }
+
+    /* ---------------- 数据回调 ---------------- */
+
+    @Override public void onNavState(AmapNavClient.NavState s) {
+        nav = s;
+        if (s == null) navInfo = null;
+        postInvalidate();
+    }
+
+    @Override public void onNavInfo(NavInfoReceiver.NavInfo i) {
+        if (nav != null) return;   // 服务线优先（高德车机版直连数据更全）
+        navInfo = i;
+        postInvalidate();
+    }
+
+    @Override public void onNavClear() {
+        nav = null;
+        navInfo = null;
+        postInvalidate();
+    }
+
+    @Override public void onLyric(String[] window, String title, String artist) {
+        mTitle = title;
+        mArtist = artist;
+        mLyric = window != null && window.length > 0 ? window[0] : null;
+        postInvalidate();
+    }
+
+    /** 卡片销毁：摘数据订阅（纪律同 NavCard/Lyrics sink）。 */
+    public void recycle() {
+        try {
+            if (type == TYPE_NAV) {
+                AmapNavClient.get(getContext()).removeListener(this);
+                NavInfoReceiver.removeSink(this);
+            } else if (type == TYPE_MEDIA) {
+                Lyrics.removeSink(this);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /* ---------------- 工具 ---------------- */
+
+    private static String fmtDist(int m) {
+        return m >= 1000 ? String.format("%.1f 公里", m / 1000f)
+                : (m <= 0 ? "—" : m + " 米");
+    }
+
+    private static String null2dash(String s) {
+        return s == null || s.isEmpty() ? "—" : s;
+    }
+
+    private static String appName(Context c, String pkg) {
+        try {
+            return c.getPackageManager().getApplicationLabel(
+                    c.getPackageManager().getApplicationInfo(pkg, 0)).toString();
+        } catch (Throwable t) {
+            return pkg;
+        }
+    }
+
+    private int dp(float v) {
+        return dp(getContext(), v);
+    }
+
+    private static int dp(Context c, float v) {
+        return (int) (c.getResources().getDisplayMetrics().density * v + 0.5f);
+    }
+}

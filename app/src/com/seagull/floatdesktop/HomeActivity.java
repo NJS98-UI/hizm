@@ -152,6 +152,8 @@ public class HomeActivity extends BaseActivity implements AppGridPage.Host {
         HookDiagnostics.register(this);
         // P0：root 在位 → 自动静默授权全部权限 + 保活（内部版本幂等，不重复刷）
         RootGate.ensureAll(this);
+        // P2：悬浮应用槽（两个画中画窗口的替代形态，总开关+槽位绑定在设置页）
+        FloatSlotsService.ensure(this);
     }
 
     /**

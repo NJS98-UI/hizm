@@ -38,6 +38,7 @@ public class KeyMapService extends AccessibilityService {
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
+        INSTANCE = this;
         try {
             AccessibilityServiceInfo info = getServiceInfo();
             if (info != null) {
@@ -113,6 +114,7 @@ public class KeyMapService extends AccessibilityService {
 
     @Override
     public boolean onUnbind(android.content.Intent intent) {
+        INSTANCE = null;
         TouchForward.setAccessibilityInjector(null);   // 服务断开必须摘注入器
         return super.onUnbind(intent);
     }
@@ -125,11 +127,49 @@ public class KeyMapService extends AccessibilityService {
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
-        // 不消费窗口事件，只做按键
+        // 批次悬浮改造（P4）：TYPE_WINDOW_STATE_CHANGED → 前台包名判定，
+        // 全 App 悬浮卡显隐/高德真画面让位的唯一数据源（自闭 KeyMapA11y 同构）
+        try {
+            if (event != null
+                    && event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                    && event.getPackageName() != null) {
+                String p = event.getPackageName().toString();
+                if (!p.isEmpty()) FG_PACKAGE = p;
+            }
+        } catch (Throwable ignored) {
+        }
     }
 
     @Override
     public void onInterrupt() {
+    }
+
+    /* ---------------- 前台判定 + 后台拉起豁免（悬浮桌面 P4 核心） ---------------- */
+
+    /** 最近一次窗口事件的前台包名（volatile，任意线程读）。 */
+    private static volatile String FG_PACKAGE;
+
+    /** 当前前台包名；无障碍未连上时返回 null（调用方按未知处理，不猜测）。 */
+    public static String fgPackage() {
+        return FG_PACKAGE;
+    }
+
+    public static boolean isConnected() {
+        return INSTANCE != null;
+    }
+
+    private static volatile KeyMapService INSTANCE;
+
+    /** 无障碍服务上下文直接启动：后台拉起豁免通道（自闭 DotA11y.launch 同构）。 */
+    public static void launchGlobal(Intent it) {
+        KeyMapService svc = INSTANCE;
+        if (svc == null) return;
+        try {
+            it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+            svc.startActivity(it);
+        } catch (Throwable t) {
+            Log.w(TAG, "launchGlobal 失败: " + t);
+        }
     }
 
     @Override

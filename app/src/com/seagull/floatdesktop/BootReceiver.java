@@ -32,6 +32,7 @@ public class BootReceiver extends BroadcastReceiver {
         }
         KeepAliveService.ensure(ctx);   // KB18：保活前台服务（常驻通知）
         RootGate.ensureAll(ctx);        // P0：root 自动授权全套（内部幂等）
+        FloatSlotsService.ensure(ctx);  // P2：悬浮应用槽
     }
 
     private void toHome(Context ctx) {

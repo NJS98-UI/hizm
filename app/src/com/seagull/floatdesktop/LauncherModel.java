@@ -312,6 +312,12 @@ public final class LauncherModel {
     public int ballSize = 48;
     public int ballAlpha = 90;  // 悬浮球透明度 20~100
 
+    /* ---------- 悬浮应用槽（悬浮桌面改造核心：两个画中画窗口 → 两个自由绑定槽位） ---------- */
+    public boolean floatSlotsEnabled = true;  // 总开关：两个悬浮应用槽
+    public String slotPkg1 = null;            // 槽 1 绑定的包名（null = 空槽）
+    public String slotPkg2 = null;            // 槽 2 绑定的包名（null = 空槽）
+    public boolean slotMapDirect = false;     // 槽 1 绑高德车机版时：真画面矩形（showmap）开关
+
     /* ==================== 状态：外观 ==================== */
 
     public String themeId = Theme.DEFAULT_ID;   // 见 Theme（默认「苹果互联」）
@@ -1244,6 +1250,11 @@ public final class LauncherModel {
             o.put("ballY", ballY);
             o.put("ballSize", ballSize);
             o.put("ballAlpha", ballAlpha);
+            /* 悬浮应用槽 */
+            o.put("floatSlots", floatSlotsEnabled);
+            if (slotPkg1 != null) o.put("slotPkg1", slotPkg1);
+            if (slotPkg2 != null) o.put("slotPkg2", slotPkg2);
+            o.put("slotMapDirect", slotMapDirect);
             /* 外观 */
             o.put("theme", themeId);
             o.put("accent", customAccent);
@@ -1591,6 +1602,11 @@ public final class LauncherModel {
             // 球的大小/透明度在设置里改了保存，重载就丢回默认
             ballSize = o.optInt("ballSize", 48);
             ballAlpha = o.optInt("ballAlpha", 90);
+            /* 悬浮应用槽 */
+            floatSlotsEnabled = o.optBoolean("floatSlots", true);
+            slotPkg1 = o.has("slotPkg1") ? o.optString("slotPkg1", null) : null;
+            slotPkg2 = o.has("slotPkg2") ? o.optString("slotPkg2", null) : null;
+            slotMapDirect = o.optBoolean("slotMapDirect", false);
 
             themeId = o.optString("theme", "carplay");   // 批次 XN8 修 P2-2：与 save 默认 Theme.DEFAULT_ID 对齐
             customAccent = o.optString("accent", "");
@@ -1986,6 +2002,11 @@ public final class LauncherModel {
         ballY = -1;
         ballSize = 48;
         ballAlpha = 90;
+        /* 悬浮应用槽 */
+        floatSlotsEnabled = true;
+        slotPkg1 = null;
+        slotPkg2 = null;
+        slotMapDirect = false;
         /* 外观 */
         themeId = Theme.DEFAULT_ID;
         customAccent = "";

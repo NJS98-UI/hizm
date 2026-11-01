@@ -213,6 +213,11 @@
             android:label="本地音乐"
             android:configChanges="keyboardHidden|orientation|screenSize|smallestScreenSize|screenLayout" />
 
+        <!-- 悬浮应用槽服务：两个画中画窗口 → 两个用户自由绑定的悬浮应用槽 -->
+        <service
+            android:name=".FloatSlotsService"
+            android:exported="false" />
+
         <service
             android:name=".BallService"
             android:exported="false" />

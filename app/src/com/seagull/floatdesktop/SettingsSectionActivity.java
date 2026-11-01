@@ -1237,6 +1237,63 @@ public class SettingsSectionActivity extends BaseActivity {
         // 消费，悬浮桌面版没有 hook 进程，保留只会是死开关。
     }
 
+    /* ---------------- 悬浮应用槽：槽位标签 + 应用选择 ---------------- */
+
+    private String slotLabel(String pkg) {
+        if (pkg == null || pkg.trim().isEmpty()) return "未绑定（点击选择应用）";
+        try {
+            return getPackageManager().getApplicationLabel(
+                    getPackageManager().getApplicationInfo(pkg, 0)) + "\n" + pkg;
+        } catch (Throwable t) {
+            return pkg + "（已卸载）";
+        }
+    }
+
+    /** 应用选择对话框：已装可启动应用单选，首项 = 解绑。选中即绑定并重载槽服务。 */
+    private void pickApp(final int slot) {
+        new Thread(() -> {
+            final java.util.List<String> pkgs = new java.util.ArrayList<>();
+            final java.util.List<String> labels = new java.util.ArrayList<>();
+            try {
+                android.content.pm.PackageManager pm = getPackageManager();
+                Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+                java.util.List<android.content.pm.ResolveInfo> list = pm.queryIntentActivities(q, 0);
+                java.util.Set<String> seen = new java.util.HashSet<>();
+                for (android.content.pm.ResolveInfo ri : list) {
+                    String p = ri.activityInfo.packageName;
+                    if (p.equals(getPackageName()) || !seen.add(p)) continue;
+                    pkgs.add(p);
+                    try {
+                        labels.add(pm.getApplicationLabel(
+                                pm.getApplicationInfo(p, 0)).toString() + "  (" + p + ")");
+                    } catch (Throwable t) {
+                        labels.add(p);
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+            runOnUiThread(() -> {
+                if (dead()) return;
+                int n = labels.size();
+                String[] items = new String[n + 1];
+                items[0] = "（解绑 · 清空此槽位）";
+                for (int i = 0; i < n; i++) items[i + 1] = labels.get(i);
+                new android.app.AlertDialog.Builder(this)
+                        .setTitle("槽位 " + slot + " · 选择应用")
+                        .setItems(items, (d, which) -> {
+                            String sel = which == 0 ? null : pkgs.get(which - 1);
+                            LauncherModel m = new LauncherModel(this, false);
+                            if (slot == 1) m.slotPkg1 = sel; else m.slotPkg2 = sel;
+                            m.save();
+                            FloatSlotsService.reload(this);
+                            render();
+                        })
+                        .setNegativeButton("取消", null)
+                        .show();
+            });
+        }, "seagull-pickapp").start();
+    }
+
         private void applyKeepScreenOn() {
         model.save();
         if (model.keepScreenOn) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -1776,6 +1833,36 @@ public class SettingsSectionActivity extends BaseActivity {
         sectionLabel("能力");
         actionRow("悬浮权限引导", "无 root 装机：GUI/ADB 双路开悬浮窗+无障碍+通知监听",
                 v -> startActivity(new android.content.Intent(this, OverlayPermissionActivity.class)));
+
+        /* ---------------- 悬浮应用槽（两个画中画窗口 → 两个自由绑定槽位） ---------------- */
+        sectionLabel("悬浮应用槽");
+        toggleRow("启用悬浮应用槽", model.floatSlotsEnabled, () -> {
+            model.floatSlotsEnabled = !model.floatSlotsEnabled;
+            model.save();
+            FloatSlotsService.reload(this);
+            render();
+        });
+        actionRow("槽位 1 · 应用", slotLabel(model.slotPkg1),
+                v -> pickApp(1));
+        actionRow("槽位 2 · 应用", slotLabel(model.slotPkg2),
+                v -> pickApp(2));
+        note("槽卡悬浮在桌面之上：单击打开应用、长按拖动位置、右上 × 解绑。"
+                + "绑地图/音乐类 App 自动变成导航 HUD / 媒体歌词卡。");
+        if ("com.autonavi.amapauto".equals(model.slotPkg1)
+                || "com.autonavi.amapauto".equals(model.slotPkg2)
+                || (model.slotPkg1 != null && model.slotPkg1.startsWith("cn.kuwo."))
+                || (model.slotPkg2 != null && model.slotPkg2.startsWith("cn.kuwo."))) {
+            toggleRow("高德真画面（地图嵌进槽卡矩形）", model.slotMapDirect, () -> {
+                model.slotMapDirect = !model.slotMapDirect;
+                model.save();
+                if (!model.slotMapDirect) AmapMapDirect.close(this);
+                FloatSlotsService.reload(this);
+                render();
+            });
+            note("实验功能：向高德车机版发 showmap 广播，把原生地图窗摆进槽位矩形；"
+                    + "触摸/缩放/路况全部原生。不支持此广播的高德版本无效。");
+        }
+
         actionRow("root 通道", Caps.rootWho(), v -> {
             new Thread(() -> {
                 Caps.hasRoot();
