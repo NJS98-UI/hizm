@@ -33,6 +33,10 @@ public class FloatSlotsService extends Service implements SlotCard.Listener {
 
     private SlotCard card1, card2;
 
+    /** 长按槽卡换应用：桌面在位时由 HomeActivity 注册（弹画布选择器）。 */
+    public interface RebindHook { void onRebindRequest(int slot); }
+    public static volatile RebindHook REBIND_HOOK;
+
     public static boolean isRunning() { return RUNNING; }
 
     @Override public IBinder onBind(Intent intent) { return null; }
@@ -126,6 +130,13 @@ public class FloatSlotsService extends Service implements SlotCard.Listener {
         } else if (framed && !live) {
             card.refreshMapRect();   // 真画面矩形 = 画布矩形（把手无真画面）
         }
+        // 注入版应用（星环补丁）需要应用进程活着才能摘界面悬浮 ——
+        // 绑定后自动拉起一次（高德不动：它有自己的 showmap 开窗协议）
+        if (ok && !AmapMapDirect.isCarAmap(pkg)) {
+            UI.postDelayed(() -> {
+                try { AppLaunch.launch(this, pkg); } catch (Throwable ignored) {}
+            }, 600);
+        }
     }
 
     private void release(SlotCard card) {
@@ -133,7 +144,14 @@ public class FloatSlotsService extends Service implements SlotCard.Listener {
         card.recycle();
     }
 
-    @Override
+    /** 长按槽卡（600ms）→ 换应用：桌面在位就弹画布选择器，不在位忽略。 */
+    @Override public void onSlotRebind(int slot) {
+        RebindHook hook = REBIND_HOOK;
+        if (hook != null) {
+            try { hook.onRebindRequest(slot); } catch (Throwable t) { Log.w(TAG, "rebind: " + t.getMessage()); }
+        }
+    }
+
     public void onSlotClosed(int slot) {
         LauncherModel m = new LauncherModel(this, true);
         String oldPkg = slot == 1 ? m.slotPkg1 : m.slotPkg2;

@@ -72,7 +72,11 @@ public class SlotCard extends View implements
     /** 贴框模式（悬浮应用槽）：固定在画框当中，禁自由拖拽（用户要求 3）。 */
     private final boolean frameLocked;
 
-    public interface Listener { void onSlotClosed(int slot); }
+    public interface Listener {
+        void onSlotClosed(int slot);
+        /** 长按槽卡：请求换应用（弹画布选择器）。 */
+        void onSlotRebind(int slot);
+    }
 
     public SlotCard(Context c, int slot, String pkg, Listener l) {
         super(c);
@@ -319,7 +323,18 @@ public class SlotCard extends View implements
     private long downAt;
     private boolean dragging;
     private boolean closing;   // × 长按关槽已触发（防 MOVE/UP 重复）
+    private boolean rebinding; // 主体长按换应用已触发
     private int winX, winY;
+
+    /** 长按 600ms 判定（按住不动收不到 MOVE，用计时器）：位置没跑 → 换应用。 */
+    private final Runnable REBIND_CHECK = new Runnable() {
+        @Override public void run() {
+            if (!dragging && !closing) {
+                rebinding = true;
+                if (listener != null) listener.onSlotRebind(slot);
+            }
+        }
+    };
 
     @Override public boolean onTouchEvent(MotionEvent ev) {
         int w = getWidth();
@@ -333,9 +348,13 @@ public class SlotCard extends View implements
                 winY = lp.y;
                 downAt = System.currentTimeMillis();
                 closing = false;
+                rebinding = false;
+                // 长按计时器：手指按住不动收不到 MOVE，必须计时判定（600ms 未超 slop → 换应用）
+                postDelayed(REBIND_CHECK, 600);
                 return true;
             case MotionEvent.ACTION_MOVE:
                 float dx = ev.getRawX() - downX, dy = ev.getRawY() - downY;
+                if (Math.hypot(dx, dy) > dp(12)) removeCallbacks(REBIND_CHECK);
                 // × 长按 600ms 关槽（防误触）：贴框后画布巨大，右上角热区短按太容易碰上
                 if (!closing && ev.getX() > w - dp(40) && ev.getY() < dp(40)
                         && System.currentTimeMillis() - downAt >= 600) {
@@ -357,8 +376,13 @@ public class SlotCard extends View implements
                 }
                 return true;
             case MotionEvent.ACTION_UP:
+                removeCallbacks(REBIND_CHECK);
                 if (closing) {
                     closing = false;
+                    return true;
+                }
+                if (rebinding) {       // 长按已弹选择器：抬起不触发单击拉起
+                    rebinding = false;
                     return true;
                 }
                 if (dragging) {
@@ -374,7 +398,9 @@ public class SlotCard extends View implements
                 AppLaunch.launch(getContext(), pkg);
                 return true;
             case MotionEvent.ACTION_CANCEL:
+                removeCallbacks(REBIND_CHECK);
                 closing = false;
+                rebinding = false;
                 if (dragging) {
                     dragging = false;
                     FloatHost.updateFlags("slot" + slot, FloatHost.MODE_TAPPABLE);

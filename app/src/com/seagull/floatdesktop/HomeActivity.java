@@ -469,6 +469,7 @@ public class HomeActivity extends BaseActivity implements AppGridPage.Host {
 
     @Override protected void onDestroy() {
         ui.removeCallbacksAndMessages(null);
+        FloatSlotsService.REBIND_HOOK = null;   // 槽卡长按换应用的桥随桌面摘除
         ObdEngine.stop();                   // P1：桌面走了一定停轮询
         if (negPage != null) negPage.setActive(false);   // 2s root 轮询别带进坟墓
         if (carPage != null) carPage.onDestroy();        // 批次 C：摘心跳订阅
@@ -703,6 +704,10 @@ public class HomeActivity extends BaseActivity implements AppGridPage.Host {
         page.setBackgroundColor(0x00000000);
 
         pip = new PipBoard(this, slot -> PipBoard.showPicker(this, slot, pip), true, model);
+        // 长按悬浮槽卡换应用：槽卡（服务进程悬浮窗）经 REBIND_HOOK 转发到桌面画布选择器
+        FloatSlotsService.REBIND_HOOK = slot -> {
+            if (pip != null && !isFinishing()) PipBoard.showPicker(this, slot, pip);
+        };
         // 点画布 = 进入该应用：铺满内容区（导航栏原地不动）
         pip.setOnEnterSlot(this::expandSlot);
         // 批次 S：画布键条已移除（桌面底栏为统一底栏）——
