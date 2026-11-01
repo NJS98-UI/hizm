@@ -1,6 +1,7 @@
 package com.seagull.floatdesktop;
 
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -178,13 +179,19 @@ public class SlotCard extends View implements
                 if (lp0 == null) return;
                 fx = lp0.x; fy = lp0.y; fw = lp0.width; fh = lp0.height;
             }
+            // 防闪：同矩形不重发（syncSlotRect 布局连发/挂载重复触发时，
+            // 注入版每次收 showmap 都重定位会闪一下）；forceMapRefresh 清哨兵强制发
+            if (fx == sentX && fy == sentY && fw == sentW && fh == sentH) return;
+            sentX = fx; sentY = fy; sentW = fw; sentH = fh;
             if (AmapMapDirect.isCarAmap(pkg)) {
                 // 高德系：真画面开关（默认开）直接判定 —— 高德不发 ACK
                 LauncherModel m = new LauncherModel(c, false);
                 if (m.slotMapDirect) {
                     AmapMapDirect.show(c, pkg, fx, fy, fw, fh);
+                    boolean wasLive = mapLive;
                     mapLive = true;
                     postInvalidate();
+                    if (!wasLive) postDelayed(this::shrinkToBar, 60);
                 }
                 return;
             }
@@ -195,6 +202,8 @@ public class SlotCard extends View implements
         } catch (Throwable ignored) {
         }
     }
+
+    private int sentX = Integer.MIN_VALUE, sentY, sentW, sentH;
 
     private void closeMapIfAny() {
         try {
@@ -213,20 +222,23 @@ public class SlotCard extends View implements
         postDelayed(this::raiseMapIfAny, 60);
     }
 
+    /** 回桌面强制重发 showmap（注入版界面可能被系统回收，同矩形也要再指挥一次）。 */
+    public void forceMapRefresh() {
+        sentX = Integer.MIN_VALUE;   // 清去重
+        postDelayed(this::raiseMapIfAny, 60);
+    }
+
+    public boolean mapLive() { return mapLive; }
+
     /* ---------------- 渲染 ---------------- */
 
     @Override protected void onDraw(Canvas cv) {
         int w = getWidth(), h = getHeight();
         float r = dp(14);
-        // 高德真画面态：矩形里是高德原生地图（showmap 已指挥高德开窗），
-        // 槽卡让位 —— 只画极淡描边标出矩形，不画数据卡（自闭桌面同款纪律）
+        // 真画面/真界面态：应用自己的窗挂进画框了，槽卡缩成右上角小控制条 ——
+        // 不遮界面；「⇄」=换应用（弹选择器）、「×」=关槽，长按同样弹选择器
         if (mapLive) {
-            Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
-            stroke.setStyle(Paint.Style.STROKE);
-            stroke.setStrokeWidth(dp(1.5f));
-            stroke.setColor(Color.argb(90, 255, 255, 255));
-            cv.drawRoundRect(new RectF(dp(1), dp(1), w - dp(1), h - dp(1)), r, r, stroke);
-            cv.drawText("×", w - dp(18), dp(20), close);
+            drawControlBar(cv, w, h);
             return;
         }
         cv.drawRoundRect(new RectF(0, 0, w, h), r, r, bg);
@@ -238,6 +250,26 @@ public class SlotCard extends View implements
 
         // 右上角 ×（热区见 onTouchEvent）
         cv.drawText("×", w - dp(18), dp(20), close);
+    }
+
+    /** 右上角小控制条（真界面态专用）：⇄ 换应用 · × 关槽。 */
+    public static int barW(Context c) { return dp(c, 132); }
+    public static int barH(Context c) { return dp(c, 34); }
+
+    private void drawControlBar(Canvas cv, int w, int h) {
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(0xCC16273A);
+        cv.drawRoundRect(new RectF(0, 0, w, h), h / 2f, h / 2f, p);
+        Paint t = new Paint(Paint.ANTI_ALIAS_FLAG);
+        t.setColor(0xFFFFFFFF);
+        t.setTextSize(dp(13));
+        Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG);
+        dot.setColor(0x66FFFFFF);
+        dot.setStrokeWidth(dp(1));
+        cv.drawLine(w * 0.62f, dp(9), w * 0.62f, h - dp(9), dot);
+        t.setTextAlign(Paint.Align.CENTER);
+        cv.drawText("⇄ 换应用", w * 0.34f, h / 2f + dp(5), t);
+        cv.drawText("×", w - dp(14), h / 2f + dp(5), t);
     }
 
     /**
@@ -322,7 +354,7 @@ public class SlotCard extends View implements
     private int winX, winY;
 
     @Override public boolean onTouchEvent(MotionEvent ev) {
-        int w = getWidth();
+        int w = getWidth(), h = getHeight();
         WindowManager.LayoutParams lp = FloatHost.params("slot" + slot);
         if (lp == null) return false;
         switch (ev.getActionMasked()) {
@@ -336,6 +368,10 @@ public class SlotCard extends View implements
                 return true;
             case MotionEvent.ACTION_MOVE:
                 float dx = ev.getRawX() - downX, dy = ev.getRawY() - downY;
+                if (mapLive) {
+                    // 控制条：无拖拽无长按——UP 分流即可
+                    return true;
+                }
                 // × 长按 600ms 关槽（防误触）：贴框后画布巨大，右上角热区短按太容易碰上
                 if (!closing && ev.getX() > w - dp(40) && ev.getY() < dp(40)
                         && System.currentTimeMillis() - downAt >= 600) {
@@ -352,13 +388,22 @@ public class SlotCard extends View implements
                 }
                 if (dragging) {
                     int[] p = FloatHost.clamp(getContext(),
-                            winX + (int) dx, winY + (int) dy, w, getHeight());
+                            winX + (int) dx, winY + (int) dy, w, h);
                     FloatHost.updatePosition(getContext(), "slot" + slot, p[0], p[1]);
                 }
                 return true;
             case MotionEvent.ACTION_UP:
                 if (closing) {
                     closing = false;
+                    return true;
+                }
+                if (mapLive) {
+                    // 控制条分流：右 38% = 关槽；其余 = 换应用（弹选择器）
+                    if (ev.getX() > w * 0.62f) {
+                        if (listener != null) listener.onSlotClosed(slot);
+                    } else {
+                        openPicker();
+                    }
                     return true;
                 }
                 if (dragging) {
@@ -370,6 +415,11 @@ public class SlotCard extends View implements
                 }
                 // × 区短按：不关也不启动（关槽只认长按 600ms，防误触）
                 if (ev.getX() > w - dp(40) && ev.getY() < dp(40)) return true;
+                // 长按主体（≥600ms）：换应用选择器（不是进应用也不是拖拽）
+                if (frameLocked && System.currentTimeMillis() - downAt >= 600) {
+                    openPicker();
+                    return true;
+                }
                 // 单击主体：拉起绑定的 App（无障碍豁免优先）
                 AppLaunch.launch(getContext(), pkg);
                 return true;
@@ -382,6 +432,18 @@ public class SlotCard extends View implements
                 return true;
             default:
                 return super.onTouchEvent(ev);
+        }
+    }
+
+    /** 跳悬浮应用槽设置页并自动弹该槽的换应用选择器（Service context 需 NEW_TASK）。 */
+    private void openPicker() {
+        try {
+            Context c = getContext();
+            Intent i = new Intent(c, SettingsSectionActivity.class);
+            i.putExtra("pick_slot", slot);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            c.startActivity(i);
+        } catch (Throwable ignored) {
         }
     }
 
@@ -426,12 +488,31 @@ public class SlotCard extends View implements
         }
     }
 
-    /** 注入版应用回了 floated ACK：它已把整个界面挂进本槽矩形 —— 槽卡让位只画描边。 */
+    /** 注入版应用回了 floated ACK：它已把整个界面挂进本槽矩形 —— 槽卡缩成右上角控制条并压顶。 */
     @Override public void onFloatAck(String ackPkg) {
         if (ackPkg != null && ackPkg.equals(pkg) && !mapLive) {
             mapLive = true;
             postInvalidate();
+            postDelayed(this::shrinkToBar, 60);
         }
+    }
+
+    /** 真界面态窗口形态：缩成画框右上角小控制条 + raise 压到应用窗之上（可摸）。 */
+    private void shrinkToBar() {
+        Context c = getContext();
+        int[] r = PipBoard.SLOT_RECT[slot - 1];
+        int bw = barW(c), bh = barH(c);
+        int x, y;
+        if (r != null && r[2] > 0 && r[3] > 0) {
+            x = r[0] + Math.max(0, r[2] - bw - dp(c, 6));
+            y = r[1] + dp(c, 6);
+        } else {
+            android.util.DisplayMetrics dm = c.getResources().getDisplayMetrics();
+            x = dm.widthPixels - bw - dp(c, 6);
+            y = dp(c, 6);
+        }
+        FloatHost.updateRect(c, "slot" + slot, x, y, bw, bh);
+        FloatHost.raise("slot" + slot);
     }
 
     /* ---------------- 工具 ---------------- */
