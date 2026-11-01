@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.view.Gravity;
@@ -70,6 +71,8 @@ public class SlotCard extends View implements
     private String status = "…";
     /** 高德真画面态（P3）：showmap 已发出 → 槽卡让位，只画极简框不画数据卡。 */
     private boolean mapLive;
+
+    public boolean mapLive() { return mapLive; }
     /** 贴框模式（悬浮应用槽）：固定在画框当中，禁自由拖拽（用户要求 3）。 */
     private final boolean frameLocked;
 
@@ -179,13 +182,28 @@ public class SlotCard extends View implements
                 if (lp0 == null) return;
                 fx = lp0.x; fy = lp0.y; fw = lp0.width; fh = lp0.height;
             }
+            // 防闪去重 + 尺寸变化重挂：注入版 View 摘进悬浮窗后 resize 不会自己
+            // 重排布局（拉伸后内容错位的根因）—— 尺寸真变了就 close 再 show，
+            // 强制它重走一遍摘 View+挂窗，位置纯位移则直接 show（不闪）
+            boolean sizeChanged = (fx != sentX || fy != sentY)
+                    ? false : (fw != sentW || fh != sentH);
+            if (fx == sentX && fy == sentY && fw == sentW && fh == sentH) return;
+            boolean needRebuild = sizeChanged && mapLive;
+            sentX = fx; sentY = fy; sentW = fw; sentH = fh;
+            if (needRebuild) {
+                AmapMapDirect.close(c, pkg);
+                postDelayed(() -> {
+                    try { AmapMapDirect.show(c, pkg, fx, fy, fw, fh); }
+                    catch (Throwable ignored) {}
+                }, 90);
+                return;
+            }
             if (AmapMapDirect.isCarAmap(pkg)) {
                 // 高德系：真画面开关（默认开）直接判定 —— 高德不发 ACK
                 LauncherModel m = new LauncherModel(c, false);
                 if (m.slotMapDirect) {
                     AmapMapDirect.show(c, pkg, fx, fy, fw, fh);
-                    mapLive = true;
-                    postInvalidate();
+                    goLiveOverlay();
                 }
                 return;
             }
@@ -208,18 +226,61 @@ public class SlotCard extends View implements
         }
     }
 
+    /**
+     * 真界面态定妆：窗满框贴槽位（画布矩形）+ 切穿透（触摸直达应用界面）
+     * + raise 压到真界面之上 —— 槽卡此刻 = 圆角遮罩层（四角月牙+圆角描边），
+     * 高德/注入版窗口本身是直角的，圆角由这层遮罩画出来。
+     */
+    private void goLiveOverlay() {
+        mapLive = true;
+        postInvalidate();
+        Context c = getContext();
+        int[] r = PipBoard.SLOT_RECT[slot - 1];
+        if (r != null && r[2] > 0 && r[3] > 0) {
+            FloatHost.updateRect(c, "slot" + slot, r[0], r[1], r[2], r[3]);
+        }
+        FloatHost.updateFlags("slot" + slot, FloatHost.MODE_THROUGH);
+        FloatHost.raise("slot" + slot);
+    }
+
     /** 窗口位置变化后（拖完/raise 后）重发 showmap 跟随新矩形。 */
     public void refreshMapRect() {
-        // 贴框模式：矩形变化直接 show 新矩形（高德原窗重定位），不必 close 再开
         postDelayed(this::raiseMapIfAny, 60);
     }
+
+    /** 回桌面强制重发 showmap（注入版界面可能被系统回收，同矩形也要再指挥一次）。 */
+    public void forceMapRefresh() {
+        sentX = Integer.MIN_VALUE;   // 清去重哨兵
+        postDelayed(this::raiseMapIfAny, 60);
+    }
+
+    private int sentX = Integer.MIN_VALUE, sentY, sentW, sentH;
 
     /* ---------------- 渲染 ---------------- */
 
     @Override protected void onDraw(Canvas cv) {
-        // 终版定案（隐藏而不是去掉）：窗口结构/触摸/转发链与成功版完全一致，
-        // 渲染全部置空 —— 把手、数据卡、控制条一概不可见（用户：无论什么时候
-        // 都不要显示，只显示悬浮应用界面）。交互热区仍在（onTouchEvent）。
+        // 终版定案（隐藏而不是去掉）：把手/数据卡一概不画。
+        // 唯一保留的渲染 = mapLive 圆角遮罩：高德/注入版窗口本身直角，
+        // 圆角由本窗（穿透层，压在真界面之上）画出来 —— 四角月牙 + 描边。
+        if (!mapLive) return;
+        int w = getWidth(), h = getHeight();
+        float r = dp(16);
+        // 四角月牙 = 直角矩形 - 圆角矩形（Path.Op.DIFFERENCE），填充桌面底色
+        Path outer = new Path();
+        outer.addRect(0, 0, w, h, Path.Direction.CW);
+        Path inner = new Path();
+        inner.addRoundRect(new RectF(0, 0, w, h), r, r, Path.Direction.CW);
+        outer.op(inner, Path.Op.DIFFERENCE);
+        Paint m = new Paint(Paint.ANTI_ALIAS_FLAG);
+        m.setColor(0xFF000000);
+        cv.drawPath(outer, m);
+        // 圆角描边（淡白）
+        Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+        stroke.setStyle(Paint.Style.STROKE);
+        stroke.setStrokeWidth(dp(1.5f));
+        stroke.setColor(0x55FFFFFF);
+        cv.drawRoundRect(new RectF(dp(0.75f), dp(0.75f), w - dp(0.75f), h - dp(0.75f)),
+                r, r, stroke);
     }
 
     /**
@@ -428,8 +489,7 @@ public class SlotCard extends View implements
     /** 注入版应用回了 floated ACK：它已把整个界面挂进本槽矩形 —— 槽卡让位只画描边。 */
     @Override public void onFloatAck(String ackPkg) {
         if (ackPkg != null && ackPkg.equals(pkg) && !mapLive) {
-            mapLive = true;
-            postInvalidate();
+            goLiveOverlay();   // 注入版界面已挂进满框 —— 圆角遮罩层压顶
         }
     }
 
