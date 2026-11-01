@@ -110,7 +110,14 @@ public final class FloatHost {
         return p;
     }
 
-    /** remove+add 原参数重挂：把窗口重新压到同层最上（高德地图回前台后调）。 */
+    /**
+     * remove+add 原参数重挂：把窗口重新压到同层最上（高德地图回前台后调）。
+     *
+     * 崩溃修复（crumb.log NPE @ ViewRootImpl.performTraversals）：同帧内
+     * removeViewImmediate → addView 同一个 View，部分 ROM 上 ViewRootImpl
+     * 状态残留，下一帧 traversal 拿到 null context 直接崩。改为跨一帧重挂
+     * （60ms），期间调用方对 LIVE 登记不变，重复 raise 幂等。
+     */
     public static synchronized boolean raise(String key) {
         Entry e = LIVE.get(key);
         if (e == null) return false;
@@ -119,20 +126,25 @@ public final class FloatHost {
         try {
             wm.removeViewImmediate(e.view);
         } catch (Throwable ignore) { /* 本来就没挂着，继续 add */ }
-        Throwable last = null;
-        for (int type : OverlayGate.TYPE_CANDIDATES) {
-            e.lp.type = type;
-            try {
-                wm.addView(e.view, e.lp);
-                Log.i(TAG, "raise " + key + " type=" + type);
-                return true;
-            } catch (Throwable t) {
-                last = t;
+        final Entry fe = e;
+        final WindowManager fwm = wm;
+        final String k = key;
+        UI.postDelayed(() -> {
+            Throwable last = null;
+            for (int type : OverlayGate.TYPE_CANDIDATES) {
+                fe.lp.type = type;
+                try {
+                    fwm.addView(fe.view, fe.lp);
+                    Log.i(TAG, "raise " + k + " type=" + type);
+                    return;
+                } catch (Throwable t) {
+                    last = t;
+                }
             }
-        }
-        OverlayDiag.noteFail("FloatHost.raise(" + key + ")", last);
-        synchronized (LIVE) { LIVE.remove(key); }
-        return false;
+            OverlayDiag.noteFail("FloatHost.raise(" + k + ")", last);
+            synchronized (LIVE) { LIVE.remove(k); }
+        }, 60);
+        return true;
     }
 
     /** 摘窗（不抛、不记失败——主动隐藏走这里）。 */
