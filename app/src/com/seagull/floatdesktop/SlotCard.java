@@ -54,6 +54,8 @@ public class SlotCard extends View implements
     private String status = "…";
     /** 高德真画面态（P3）：showmap 已发出 → 槽卡让位，只画极简框不画数据卡。 */
     private boolean mapLive;
+    /** 贴框模式（悬浮应用槽）：固定在画框当中，禁自由拖拽（用户要求 3）。 */
+    private final boolean frameLocked;
 
     public interface Listener { void onSlotClosed(int slot); }
 
@@ -64,6 +66,12 @@ public class SlotCard extends View implements
         this.listener = l;
         this.type = typeOf(pkg);
         this.label = appName(c, pkg);
+        boolean locked = true;
+        try {
+            locked = new LauncherModel(c, false).floatSlotsEnabled;
+        } catch (Throwable ignored) {
+        }
+        this.frameLocked = locked;
 
         int r = dp(c, 14);
         bg.setColor(Color.argb(216, 20, 24, 30));
@@ -165,7 +173,7 @@ public class SlotCard extends View implements
 
     /** 窗口位置变化后（拖完/raise 后）重发 showmap 跟随新矩形。 */
     public void refreshMapRect() {
-        closeMapIfAny();
+        // 贴框模式：矩形变化直接 show 新矩形（高德原窗重定位），不必 close 再开
         postDelayed(this::raiseMapIfAny, 60);
     }
 
@@ -272,7 +280,8 @@ public class SlotCard extends View implements
                 return true;
             case MotionEvent.ACTION_MOVE:
                 float dx = ev.getRawX() - downX, dy = ev.getRawY() - downY;
-                if (!dragging && Math.hypot(dx, dy) > dp(12)
+                // 贴框模式（悬浮应用槽）：固定在画框当中，位置由画布布局驱动，禁拖拽
+                if (!frameLocked && !dragging && Math.hypot(dx, dy) > dp(12)
                         && System.currentTimeMillis() - downAt > 120) {
                     dragging = true;
                     // 拖拽解锁：临时允许本窗收 move（穿透档被 NOT_TOUCHABLE 压着时）

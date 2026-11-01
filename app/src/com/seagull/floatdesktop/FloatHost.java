@@ -201,6 +201,23 @@ public final class FloatHost {
         }
     }
 
+    /** 悬浮桌面改造（用户要求 1/2）：贴框同步 —— 位置+尺寸一起改（画布布局驱动）。 */
+    public static synchronized void updateRect(Context ctx, String key, int x, int y, int w, int h) {
+        Entry e = LIVE.get(key);
+        if (e == null || w <= 0 || h <= 0) return;
+        try {
+            WindowManager wm = (WindowManager) e.ctx.getSystemService(Context.WINDOW_SERVICE);
+            e.lp.x = x;
+            e.lp.y = y;
+            e.lp.width = w;
+            e.lp.height = h;
+            wm.updateViewLayout(e.view, e.lp);
+            if (e.posKey != null) savePos(e.ctx, e.posKey, x, y);
+        } catch (Throwable t) {
+            OverlayDiag.noteFail("FloatHost.updateRect(" + key + ")", t);
+        }
+    }
+
     /** 当前窗口的 LayoutParams（调用方读宽高/位置算贴边）。 */
     public static synchronized WindowManager.LayoutParams params(String key) {
         Entry e = LIVE.get(key);

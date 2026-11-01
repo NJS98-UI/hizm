@@ -275,6 +275,14 @@ public final class PipBoard extends LinearLayout {
         updateHints();
         applyFocusVisuals(false);
         applyNavPresence(false);   // 批次 X：冷启/换肤重建按 navEnabled 收右列（不触发重挂，见方法注释）
+        // 悬浮桌面改造（用户要求 1/2）：悬浮窗贴框 —— 槽位画布布局一变（拖分隔把手/
+        // 切单应用/翻页）就把屏幕矩形推给悬浮槽（尺寸=画布、位置=画布、真画面跟随）
+        if (floatMode()) {
+            colA.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or2, ob) -> syncSlotRect(1));
+            colB.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or2, ob) -> syncSlotRect(2));
+            colA.post(() -> syncSlotRect(1));
+            colB.post(() -> syncSlotRect(2));
+        }
         // 批次 XN5：冷启首部署延 250ms —— 构造期首帧宽 2244 是布局未稳定的
         // 错误尺寸（真机 logcat 实证），在它上面建屏 = 应用按错尺寸渲染后再被
         // resize 一次 = 多黑一次。等布局落定 + surfaceChanged 去抖（120ms）
@@ -667,6 +675,29 @@ public final class PipBoard extends LinearLayout {
     private boolean floatMode() {
         try { return model != null && model.floatSlotsEnabled; }
         catch (Throwable t) { return false; }
+    }
+
+    /** 悬浮桌面改造：槽位画布的最近屏幕矩形 {x,y,w,h}（悬浮窗贴框用；布局回调驱动）。
+     *  静态跨实例 —— 换肤重建后新板首帧就能给出上一板的有效矩形。 */
+    public static final int[][] SLOT_RECT = new int[2][4];
+
+    /** 悬浮桌面改造：把槽位画布的屏幕矩形推给悬浮槽（贴框 + 尺寸同步 + 真画面跟随）。 */
+    private void syncSlotRect(int which) {
+        View v = which == 1 ? colA : colB;
+        if (v == null || v.getWidth() <= 0 || v.getHeight() <= 0) return;
+        try {
+            int[] loc = new int[2];
+            v.getLocationOnScreen(loc);
+            int[] rect = SLOT_RECT[which - 1];
+            boolean changed = rect[0] != loc[0] || rect[1] != loc[1]
+                    || rect[2] != v.getWidth() || rect[3] != v.getHeight();
+            rect[0] = loc[0];
+            rect[1] = loc[1];
+            rect[2] = v.getWidth();
+            rect[3] = v.getHeight();
+            if (changed) FloatSlotsService.syncSlotRect(getContext(), which);
+        } catch (Throwable ignored) {
+        }
     }
 
     /** 静态场景（showPicker）用的读档版：model 实例拿不到时直接读配置档。 */

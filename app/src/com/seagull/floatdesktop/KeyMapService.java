@@ -142,7 +142,11 @@ public class KeyMapService extends AccessibilityService {
                     && event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
                     && event.getPackageName() != null) {
                 String p = event.getPackageName().toString();
-                if (!p.isEmpty()) FG_PACKAGE = p;
+                if (!p.isEmpty()) {
+                    FG_PACKAGE = p;
+                    // 悬浮桌面改造（用户要求 3）：前台切换 → 悬浮槽贴框/收起联动
+                    FloatSlotsService.onForegroundChanged(this, p);
+                }
             }
         } catch (Throwable ignored) {
         }

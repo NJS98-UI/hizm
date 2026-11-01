@@ -29,6 +29,7 @@ public class FloatSlotsService extends Service implements SlotCard.Listener {
     private static final int NOTI_ID = 0x5EA7;
 
     private static volatile boolean RUNNING;
+    private static volatile FloatSlotsService INSTANCE;
 
     private SlotCard card1, card2;
 
@@ -40,6 +41,7 @@ public class FloatSlotsService extends Service implements SlotCard.Listener {
     public void onCreate() {
         super.onCreate();
         RUNNING = true;
+        INSTANCE = this;
         try {
             startForeground(NOTI_ID, buildNoti(this));
         } catch (Throwable t) {
@@ -57,6 +59,7 @@ public class FloatSlotsService extends Service implements SlotCard.Listener {
     @Override
     public void onDestroy() {
         RUNNING = false;
+        INSTANCE = null;
         release(card1); card1 = null;
         release(card2); card2 = null;
         FloatHost.detach("slot1");
@@ -88,17 +91,24 @@ public class FloatSlotsService extends Service implements SlotCard.Listener {
         if (old != null && pkg.equals(old.boundPkg())) return;   // 未变，不重挂
         release(old);
         SlotCard card = new SlotCard(this, slot, pkg, this);
-        int w = SlotCard.cardW(this), h = SlotCard.cardH(this);
+        // 悬浮桌面改造（用户要求 1）：悬浮窗尺寸 = 画布槽位矩形（贴框）；
+        // 画布还没量出矩形（桌面还没布局）时退默认卡尺寸，布局回调随后贴框修正
+        int[] r = PipBoard.SLOT_RECT[slot - 1];
+        boolean framed = r != null && r[2] > 0 && r[3] > 0;
+        int w = framed ? r[2] : SlotCard.cardW(this);
+        int h = framed ? r[3] : SlotCard.cardH(this);
         WindowManager.LayoutParams lp = FloatHost.lp(w, h, FloatHost.MODE_TAPPABLE);
+        if (framed) {
+            lp.x = r[0];
+            lp.y = r[1];
+        }
         if (slot == 1) card1 = card; else card2 = card;
         boolean ok = FloatHost.attach(this, card, lp, "slot" + slot, "slot" + slot);
         if (!ok) {
             // 权限真没了：不能静默 —— 引导页由用户从设置页进（OverlayPermissionActivity）
             Log.w(TAG, "slot" + slot + " 挂载失败（overlay 权限缺失？）");
-        } else if (slot == 2 && card1 == null) {
-            // 只开了槽 2：默认位置往下挪一档，避免和悬浮球/通知重叠
-            lp.y += h + dp(12);
-            FloatHost.updatePosition(this, "slot2", lp.x, lp.y);
+        } else if (framed) {
+            card.refreshMapRect();   // 真画面矩形 = 画布矩形
         }
     }
 
@@ -141,26 +151,59 @@ public class FloatSlotsService extends Service implements SlotCard.Listener {
         }
     }
 
-    /** 前台判定联动（P4）：进入非桌面 App 时收窄/隐藏，回桌面恢复。 */
+    private static String LAST_FG;
+    private static final android.os.Handler UI = new android.os.Handler(android.os.Looper.getMainLooper());
+    private static final Runnable[] RECT_PEND = new Runnable[2];
+
+    /**
+     * 悬浮桌面改造（用户要求 3）：悬浮窗只固定在画框当中 ——
+     *  · 离开桌面（进任何其他 App）→ 悬浮窗收起（摘卡 + 高德 closemap），绝不遮别的界面；
+     *  · 回桌面 → 重挂贴框（mount 用画布矩形），真画面跟随。
+     * KeyMapService.onAccessibilityEvent（前台窗口变化）驱动；fgPkg 相同直接短路。
+     */
     public static void onForegroundChanged(Context ctx, String fgPkg) {
+        if (fgPkg == null || fgPkg.equals(LAST_FG)) return;
+        LAST_FG = fgPkg;
         try {
-            if (!RUNNING || fgPkg == null) return;
-            LauncherModel m = new LauncherModel(ctx, false);
             boolean onHome = ctx.getPackageName().equals(fgPkg);
-            // 策略：桌面前台 → 两槽全显；其他 App 前台 → 保留（车机常驻 HUD 场景），
-            // 槽 1 若挂了高德真画面，进非高德 App 收回地图避免两层地图
-            if (m.slotMapDirect && AmapMapDirect.placeable(m.slotPkg1)) {
-                if (AmapMapDirect.AMAP_PKG.equals(fgPkg)) return;   // 高德自己在前台，矩形留着
-                AmapMapDirect.close(ctx);
-            }
-            if (onHome && KeyMapService.isConnected()) {
-                // 回桌面把卡片重新压上（2038 同层后被地图压下去的情形）
-                FloatHost.raise("slot1");
-                FloatHost.raise("slot2");
+            FloatSlotsService svc = INSTANCE;
+            if (onHome) {
+                ensure(ctx);   // rebuild → mount（贴框）→ onAttachedToWindow 发 showmap
+            } else if (svc != null) {
+                LauncherModel m = new LauncherModel(ctx, false);
+                svc.release(svc.card1);
+                svc.card1 = null;
+                svc.release(svc.card2);
+                svc.card2 = null;
+                FloatHost.detach("slot1");
+                FloatHost.detach("slot2");
+                if (m.slotMapDirect) AmapMapDirect.close(ctx);
             }
         } catch (Throwable t) {
             Log.w(TAG, "onForegroundChanged: " + t.getMessage());
         }
+    }
+
+    /**
+     * 悬浮桌面改造（用户要求 1/2）：画布矩形变化 → 悬浮窗贴框同步（位置+尺寸）。
+     * PipBoard.syncSlotRect（槽位布局回调）驱动；120ms 去抖 —— 拖分隔把手时
+     * layout 连发，resize/showmap 只让最后一发生效，松手后最后一次必发。
+     */
+    public static void syncSlotRect(final Context ctx, final int slot) {
+        FloatSlotsService svc = INSTANCE;
+        if (svc == null || slot < 1 || slot > 2) return;
+        int[] r = PipBoard.SLOT_RECT[slot - 1];
+        if (r == null || r[2] <= 0 || r[3] <= 0) return;
+        final int x = r[0], y = r[1], w = r[2], h = r[3];
+        if (RECT_PEND[slot - 1] != null) UI.removeCallbacks(RECT_PEND[slot - 1]);
+        RECT_PEND[slot - 1] = () -> {
+            RECT_PEND[slot - 1] = null;
+            SlotCard card = slot == 1 ? svc.card1 : svc.card2;
+            if (card == null) return;
+            FloatHost.updateRect(ctx, "slot" + slot, x, y, w, h);
+            card.refreshMapRect();   // 真画面矩形跟随
+        };
+        UI.postDelayed(RECT_PEND[slot - 1], 120);
     }
 
     /* ---------------- 工具 ---------------- */
