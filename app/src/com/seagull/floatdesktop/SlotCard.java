@@ -167,22 +167,31 @@ public class SlotCard extends View implements
     private void raiseMapIfAny() {
         Context c = getContext();
         try {
-            WindowManager.LayoutParams lp = FloatHost.params("slot" + slot);
-            if (lp == null) return;
+            // showmap 矩形 = 画布槽位满框（把手型槽卡窗口只有 150dp 小条，
+            // 真界面必须开满框；画布没量出来时退本窗矩形兜底）
+            int fx, fy, fw, fh;
+            int[] r = PipBoard.SLOT_RECT[slot - 1];
+            if (r != null && r[2] > 0 && r[3] > 0) {
+                fx = r[0]; fy = r[1]; fw = r[2]; fh = r[3];
+            } else {
+                WindowManager.LayoutParams lp0 = FloatHost.params("slot" + slot);
+                if (lp0 == null) return;
+                fx = lp0.x; fy = lp0.y; fw = lp0.width; fh = lp0.height;
+            }
             if (AmapMapDirect.isCarAmap(pkg)) {
                 // 高德系：真画面开关（默认开）直接判定 —— 高德不发 ACK
                 LauncherModel m = new LauncherModel(c, false);
                 if (m.slotMapDirect) {
-                    AmapMapDirect.show(c, pkg, lp.x, lp.y, lp.width, lp.height);
+                    AmapMapDirect.show(c, pkg, fx, fy, fw, fh);
                     mapLive = true;
                     postInvalidate();
                 }
                 return;
             }
-            if (SlotCard.isLiveApp(pkg)) return;   // 自带悬浮的应用走把手模式，不发 showmap
-            // 其他应用：showmap 探测（星环注入版响应并把界面挂进矩形，回 ACK；
-            // 未注入应用无视广播）—— mapLive 等 ACK 才置位，没回就照旧画数据卡
-            AmapMapDirect.show(c, pkg, lp.x, lp.y, lp.width, lp.height);
+            // 所有绑定应用统一 showmap 探测：星环注入版响应并把整个界面挂进满框，
+            // 回 floated ACK → mapLive 让位；未注入应用收不到广播（setPackage 定向），
+            // 零副作用 —— isLiveApp 名单只作为「没 ACK 时的把手兜底」，不再拦截探测
+            AmapMapDirect.show(c, pkg, fx, fy, fw, fh);
         } catch (Throwable ignored) {
         }
     }
