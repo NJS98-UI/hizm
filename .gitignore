@@ -2,3 +2,4 @@ out/
 .tc/
 keystore/
 *.apk
+retest2.apk.idsig
