@@ -81,6 +81,12 @@ public final class AmapMapDirect {
 
     public static void show(Context ctx, String boundPkg, int x, int y, int w, int h) {
         if (w <= 0 || h <= 0) return;
+        // 激活门（唯一出口收口）：未激活时任何悬浮指挥一律不发——
+        // 已绑定槽位的重挂/槽卡点击/自动链在 degraded 下全部到此为止。
+        if (License.degraded(ctx)) {
+            Log.w(TAG, "showmap 拦截：未激活");
+            return;
+        }
         // 悬浮注入版适配（星环悬浮补丁协议）：非高德包名 = 直发给它 —— 注入版应用
         // 收 showmap 把自己整个界面挂进矩形；没注入的应用收不到广播，无害。
         String pkg = isCarAmap(boundPkg) ? targetPkg(ctx, boundPkg) : boundPkg;

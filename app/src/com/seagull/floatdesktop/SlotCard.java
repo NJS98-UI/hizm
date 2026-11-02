@@ -375,7 +375,14 @@ public class SlotCard extends View implements
                         return true;
                     case MotionEvent.ACTION_UP:
                         removeCallbacks(REBIND_CHECK);
-                        if (!rebinding) AppLaunch.launch(c, pkg);   // 单击拉起应用
+                        if (!rebinding) {
+                            if (License.degraded(c)) {
+                                android.widget.Toast.makeText(c,
+                                        "激活已失效，请到设置页激活", android.widget.Toast.LENGTH_SHORT).show();
+                            } else {
+                                AppLaunch.launch(c, pkg);   // 单击拉起应用
+                            }
+                        }
                         return true;
                     case MotionEvent.ACTION_CANCEL:
                         removeCallbacks(REBIND_CHECK);
@@ -626,7 +633,12 @@ public class SlotCard extends View implements
                 // × 区短按：不关也不启动（关槽只认长按 600ms，防误触）
                 if (ev.getX() > w - dp(40) && ev.getY() < dp(40)) return true;
                 // 单击主体：拉起绑定的 App（无障碍豁免优先）
-                AppLaunch.launch(getContext(), pkg);
+                if (License.degraded(getContext())) {
+                    android.widget.Toast.makeText(getContext(),
+                            "激活已失效，请到设置页激活", android.widget.Toast.LENGTH_SHORT).show();
+                } else {
+                    AppLaunch.launch(getContext(), pkg);
+                }
                 return true;
             case MotionEvent.ACTION_CANCEL:
                 removeCallbacks(REBIND_CHECK);

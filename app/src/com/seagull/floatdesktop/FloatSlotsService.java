@@ -217,6 +217,15 @@ public class FloatSlotsService extends Service implements SlotCard.Listener {
 
     /** 绑定变化后重载（设置页调用）。 */
     public static void reload(Context ctx) {
+        // 激活门：未激活时把现存悬浮窗全部收掉（"失效即收起"），服务本体不启
+        try {
+            if (License.degraded(ctx)) {
+                LauncherModel m2 = new LauncherModel(ctx, false);
+                if (m2.slotPkg1 != null) AmapMapDirect.close(ctx, m2.slotPkg1);
+                if (m2.slotPkg2 != null) AmapMapDirect.close(ctx, m2.slotPkg2);
+                return;
+            }
+        } catch (Throwable ignored) {}
         if (!RUNNING) { ensure(ctx); return; }
         try {
             ctx.startService(new Intent(ctx, FloatSlotsService.class));
