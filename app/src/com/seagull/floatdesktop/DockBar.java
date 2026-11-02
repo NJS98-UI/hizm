@@ -48,6 +48,8 @@ public class DockBar extends LinearLayout {
         void onApp(LauncherModel.App a);
         void onAppLongPress(LauncherModel.App a);
         void onHome();
+        /** 网络标识快捷键：点一下去驻车界面；在驻车界面点一下回桌面主页。 */
+        void onNetShortcut();
     }
 
     private static final int MAX_ICONS = 6;
@@ -270,6 +272,10 @@ public class DockBar extends LinearLayout {
         netLabel.setTextSize(12);
         netLabel.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         netLabel.setIncludeFontPadding(false);
+        // 快捷键：点一下 → 驻车界面；已在驻车界面 → 回桌面主页（toggle）。
+        // 悬浮窗版本下这个位置原本无功能，用户指名要它当「驻车/主页」快捷键。
+        netLabel.setOnClickListener(v -> { if (listener != null) listener.onNetShortcut(); });
+        netLabel.setPadding(dp(c, 8), dp(c, 4), dp(c, 8), dp(c, 4));  // 扩大热区
         LinearLayout.LayoutParams nlpl = new LinearLayout.LayoutParams(-2, -2);
         if (vert) nlpl.topMargin = dp(c, 6); else nlpl.leftMargin = dp(c, 10);
         right.addView(netLabel, nlpl);

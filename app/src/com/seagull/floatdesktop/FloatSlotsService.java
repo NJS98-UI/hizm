@@ -147,6 +147,16 @@ public class FloatSlotsService extends Service implements SlotCard.Listener {
         // 只在「新绑定/换绑」触发（LAST_MOUNTED 记账）；回桌面重挂（leaveHome 后
         // old==null）不触发，否则每次回桌面都把应用重新拉一遍。
         if (ok && bindingChanged && !AmapMapDirect.isCarAmap(pkg)) {
+            // 激活门：未激活（过期/吊销/无码）拒绑自悬浮应用——悬浮窗是付费能力
+            if (License.degraded(this)) {
+                try {
+                    android.widget.Toast.makeText(this,
+                            "海鸥悬浮桌面：激活已失效，悬浮槽不可用（请到设置页激活）",
+                            android.widget.Toast.LENGTH_LONG).show();
+                } catch (Throwable ignored) {}
+                Log.w(TAG, "绑定拒绝（未激活）: " + pkg);
+                return;
+            }
             boolean auto = true;
             try { auto = new LauncherModel(this, false).slotAutoMount; } catch (Throwable ignored) {}
             if (auto) {

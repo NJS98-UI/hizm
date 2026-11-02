@@ -955,6 +955,17 @@ public class HomeActivity extends BaseActivity implements AppGridPage.Host {
             enableSwipe(true);
             setDockCollapsed(false);
         }
+        /** 5G 旁快捷键：驻车页 ⇄ 桌面主页 toggle（悬浮窗版本下该位原无功能）。 */
+        @Override public void onNetShortcut() {
+            boolean onCar = pager != null && pager.getCurrentItem() == PAGE_CAR;
+            if (onCar) {
+                setPage(PAGE_MAIN, true);          // 驻车 → 桌面主页
+            } else {
+                if (pip != null) pip.showSplit();
+                setPage(PAGE_CAR, true);           // 其他页 → 驻车
+            }
+            enableSwipe(true);
+        }
     };
 
     /**

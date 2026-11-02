@@ -67,6 +67,11 @@ public final class SlotAutoMount {
 
     /** 冷启动/自更新：两槽串行自动挂载（slotAutoMount 开关控制）。 */
     public static void mountAll(Context ctx, long initialDelayMs) {
+        // 激活门：未激活时开机自动挂载整个跳过（悬浮窗是付费能力）
+        if (License.degraded(ctx)) {
+            Log.w(TAG, "mountAll 跳过：未激活");
+            return;
+        }
         try {
             LauncherModel m = new LauncherModel(ctx.getApplicationContext(), false);
             if (!m.floatSlotsEnabled || !m.slotAutoMount) return;
