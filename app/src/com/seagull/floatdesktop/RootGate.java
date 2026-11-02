@@ -54,7 +54,68 @@ public final class RootGate {
     private static boolean liveAppMatched(String p) {
         for (String s : LIVE_APP_PKGS) if (s.equals(p)) return true;
         for (String pre : LIVE_APP_PREFIXES) if (p.startsWith(pre)) return true;
+        // 用户自加名单（设置页「自悬浮应用管理」持久化到 prefs，运行时合并）：
+        for (String u : userFloatPkgs()) if (u.equals(p) || p.startsWith(u)) return true;
         return false;
+    }
+
+    private static final java.util.Set<String> USER_PKGS = new java.util.HashSet<>();
+    private static long USER_PKGS_AT = 0;
+
+    /** 用户自加的自悬浮包名（SharedPreferences: floatInjectPkgs，逗号分隔）。 */
+    private static java.util.Set<String> userFloatPkgs() {
+        Context c = appCtx;
+        if (c == null) return USER_PKGS;
+        long now = System.currentTimeMillis();
+        if (now - USER_PKGS_AT < 4000 && !USER_PKGS.isEmpty()) return USER_PKGS; // 4s 缓存
+        try {
+            SharedPreferences sp = c.getSharedPreferences(PREF, Context.MODE_PRIVATE);
+            java.util.Set<String> out = new java.util.HashSet<>();
+            for (String raw : sp.getString(KEY_USER_PKGS, "").split(",")) {
+                String t = raw.trim();
+                if (!t.isEmpty()) out.add(t);
+            }
+            synchronized (USER_PKGS) { USER_PKGS.clear(); USER_PKGS.addAll(out); }
+            USER_PKGS_AT = now;
+        } catch (Throwable ignored) {}
+        return USER_PKGS;
+    }
+
+    private static final String KEY_USER_PKGS = "floatInjectPkgs";
+
+    /** 设置页写入用户名单（存 prefs；RootGate 侧 4s 缓存自动刷新）。 */
+    public static void setUserFloatPkgs(Context ctx, java.util.Collection<String> pkgs) {
+        try {
+            StringBuilder sb = new StringBuilder();
+            for (String p : pkgs) { if (sb.length() > 0) sb.append(','); sb.append(p.trim()); }
+            ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+                    .edit().putString(KEY_USER_PKGS, sb.toString()).apply();
+            synchronized (USER_PKGS) { USER_PKGS.clear(); USER_PKGS.addAll(pkgs); }
+            USER_PKGS_AT = System.currentTimeMillis();
+        } catch (Throwable ignored) {}
+    }
+
+    /** 读当前用户名单（设置页回显）。 */
+    public static java.util.Set<String> getUserFloatPkgs(Context ctx) {
+        try {
+            SharedPreferences sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE);
+            java.util.Set<String> out = new java.util.HashSet<>();
+            for (String raw : sp.getString(KEY_USER_PKGS, "").split(",")) {
+                String t = raw.trim();
+                if (!t.isEmpty()) out.add(t);
+            }
+            return out;
+        } catch (Throwable t) { return new java.util.HashSet<>(); }
+    }
+
+    private static Context appCtx;
+
+    /** 海鸥 Application/首帧调用一次：给 userFloatPkgs 缓存一个 ApplicationContext。 */
+    public static void init(Context ctx) {
+        if (appCtx == null && ctx != null) {
+            appCtx = ctx.getApplicationContext();
+            USER_PKGS_AT = 0;
+        }
     }
 
     private RootGate() {}

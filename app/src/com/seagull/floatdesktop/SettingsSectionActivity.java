@@ -1859,6 +1859,8 @@ public class SettingsSectionActivity extends BaseActivity {
             model.save();
             render();
         });
+        actionRow("自悬浮应用管理", floatInjectSummary(),
+                v -> showFloatInjectManager());
         note("开 = 绑定即自动拉起应用并回桌面悬浮（冷启动也自动挂两槽），"
                 + "不再需要手动点一次；关 = 旧手动模式（绑定后自己开一次应用）。");
         note("槽卡悬浮在桌面之上：单击打开应用、长按拖动位置、右上 × 解绑。"
@@ -2311,6 +2313,125 @@ public class SettingsSectionActivity extends BaseActivity {
         tv.setTextSize(12);
         tv.setPadding(dp(4), dp(10), dp(4), dp(4));
         col.addView(tv);
+    }
+
+    /** 自悬浮应用管理入口的摘要文案：N 个自加 + 已适配 M 个。 */
+    private String floatInjectSummary() {
+        try {
+            java.util.Set<String> user = RootGate.getUserFloatPkgs(this);
+            return user.isEmpty() ? "点击添加（手输包名 / 勾选已安装应用）"
+                                  : "已自加 " + user.size() + " 个";
+        } catch (Throwable t) { return "点击添加"; }
+    }
+
+    /** 内置已适配应用名单（与 RootGate.LIVE_APP_PKGS 对齐，用于高亮/置顶标注）。 */
+    private static final String[] BUILTIN_FLOAT_PKGS = {
+            "cn.toside.music.mobile", "com.netease.cloudmusic.iot",
+            "com.tencent.qqmusiccar", "com.luna.music.car",
+            "com.tianwei.qxyc", "com.mygithub0.v3036tvbox0.osd_kitkat",
+            "com.duoduo.child.storyhd", "com.baidu.naviauto",
+            "com.lladlam.melox.android", "com.lxnetease.music", "com.md3music.md3music",
+    };
+
+    private static boolean builtinFloatPkg(String p) {
+        for (String b : BUILTIN_FLOAT_PKGS) if (p.startsWith(b)) return true;
+        return false;
+    }
+
+    /** 自悬浮应用管理对话框：已适配高亮置顶 + 已安装勾选 + 手输包名 + 自加列表可移除。 */
+    private void showFloatInjectManager() {
+        java.util.Set<String> user = RootGate.getUserFloatPkgs(this);
+        java.util.List<CharSequence> lines = new java.util.ArrayList<>();
+        java.util.List<String> actions = new java.util.ArrayList<>();  // "user:pkg" / "add"
+        // A) 自加名单（置顶展示，点按移除）
+        java.util.List<String> userSorted = new java.util.ArrayList<>(user);
+        java.util.Collections.sort(userSorted);
+        for (String p : userSorted) {
+            String label = "★ 自加 · " + p + "（点按移除）";
+            lines.add(label); actions.add("user:" + p);
+        }
+        // B) 手动添加
+        lines.add("＋ 手动输入包名添加"); actions.add("add");
+        // C) 已安装应用（已适配的置顶+高亮）
+        java.util.List<String> installed = new java.util.ArrayList<>();
+        try {
+            android.content.pm.PackageManager pm = getPackageManager();
+            Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+            for (android.content.pm.ResolveInfo ri : pm.queryIntentActivities(q, 0)) {
+                String p2 = ri.activityInfo.packageName;
+                if (!p2.equals(getPackageName()) && !installed.contains(p2)) installed.add(p2);
+            }
+        } catch (Throwable ignored) {}
+        java.util.List<String> head = new java.util.ArrayList<>(), tail = new java.util.ArrayList<>();
+        for (String p2 : installed) (builtinFloatPkg(p2) ? head : tail).add(p2);
+        java.util.Collections.sort(head); java.util.Collections.sort(tail);
+        for (String p2 : head) {
+            String mark = user.contains(p2) ? " ✓ 已添加" : " ✓ 内置已适配";
+            lines.add(android.text.Html.fromHtml(
+                    "<b>" + appLabel(p2) + mark + "</b><br/><small>" + p2 + "</small>",
+                    android.text.Html.FROM_HTML_MODE_LEGACY));
+            actions.add(user.contains(p2) ? "toggle:" + p2 : "builtin");
+        }
+        for (String p2 : tail) {
+            lines.add(appLabel(p2) + "  (" + p2 + ")");
+            actions.add("toggle:" + p2);
+        }
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("自悬浮应用管理")
+                .setItems(lines.toArray(new CharSequence[0]), (d, which) -> {
+                    if (which >= actions.size()) return;
+                    String act = actions.get(which);
+                    if (act.equals("add")) { promptAddFloatPkg(); return; }
+                    if (act.startsWith("user:")) {
+                        String p = act.substring(5);
+                        java.util.Set<String> u2 = RootGate.getUserFloatPkgs(this);
+                        u2.remove(p);
+                        RootGate.setUserFloatPkgs(this, u2);
+                        render();
+                        return;
+                    }
+                    if (act.startsWith("toggle:")) {
+                        String p = act.substring(7);
+                        java.util.Set<String> u2 = RootGate.getUserFloatPkgs(this);
+                        if (u2.contains(p)) u2.remove(p); else u2.add(p);
+                        RootGate.setUserFloatPkgs(this, u2);
+                        render();
+                        return;
+                    }
+                    // builtin：未添加的内置应用 → 转入手动添加预填
+                    // （内置名单已生效，仅提示）
+                    android.widget.Toast.makeText(this,
+                            "该应用已内置适配，无需添加", android.widget.Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("关闭", null)
+                .show();
+    }
+
+    private void promptAddFloatPkg() {
+        final android.widget.EditText et = new android.widget.EditText(this);
+        et.setHint("com.example.music（包名，逗号可加多个）");
+        et.setSingleLine(false);
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("手动添加自悬浮应用包名")
+                .setView(et)
+                .setPositiveButton("添加", (d, w) -> {
+                    java.util.Set<String> u = RootGate.getUserFloatPkgs(this);
+                    for (String t : et.getText().toString().split("[,，\\s]+")) {
+                        t = t.trim();
+                        if (t.matches("[A-Za-z0-9_.]+")) u.add(t);
+                    }
+                    RootGate.setUserFloatPkgs(this, u);
+                    render();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private String appLabel(String pkg) {
+        try {
+            return getPackageManager().getApplicationLabel(
+                    getPackageManager().getApplicationInfo(pkg, 0)).toString();
+        } catch (Throwable t) { return pkg; }
     }
 
     private void toggleRow(String label, boolean on, Runnable flip) {

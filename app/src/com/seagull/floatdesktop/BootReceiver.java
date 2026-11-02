@@ -31,6 +31,7 @@ public class BootReceiver extends BroadcastReceiver {
             Log.w(TAG, "拉起悬浮球失败", t);
         }
         KeepAliveService.ensure(ctx);   // KB18：保活前台服务（常驻通知）
+        RootGate.init(ctx);
         RootGate.ensureAll(ctx);        // P0：root 自动授权全套（内部幂等）
         FloatSlotsService.ensure(ctx);  // P2：悬浮应用槽
         // 用户要求 3：冷启动自动挂载两槽（拉起→settle→回桌面→showmap 悬浮），
