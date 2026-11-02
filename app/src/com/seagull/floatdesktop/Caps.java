@@ -260,4 +260,39 @@ public final class Caps {
         sb.append("当前档位  : ").append(levelName(level(ctx)));
         return sb.toString();
     }
+
+    /** 多命令单次 su 会话执行：一个授权弹窗跑完所有命令（RootGate 用）。
+     *  sh -c 拼接；单条失败不中断（用 ; 连接），总超时 10s。 */
+    public static String execMulti(java.util.List<String> cmds) {
+        if (cmds == null || cmds.isEmpty()) return "";
+        StringBuilder joined = new StringBuilder();
+        for (String c : cmds) {
+            if (joined.length() > 0) joined.append(" ; ");
+            joined.append(c);
+        }
+        java.lang.Process p = null;
+        try {
+            p = new ProcessBuilder("su", "-c", joined.toString()).redirectErrorStream(true).start();
+            final java.lang.Process pp = p;
+            java.util.concurrent.Future<String> f = EXEC.submit(() -> {
+                StringBuilder sb = new StringBuilder();
+                try (BufferedReader r = new BufferedReader(
+                        new InputStreamReader(pp.getInputStream()))) {
+                    String ln;
+                    while ((ln = r.readLine()) != null) {
+                        if (sb.length() < 256 * 1024) sb.append(ln).append('\n');
+                    }
+                } catch (Throwable ignored) {}
+                return sb.toString();
+            });
+            try {
+                return f.get(10, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (Throwable t) {
+                pp.destroy();
+                return null;
+            }
+        } catch (Throwable t) {
+            return null;
+        }
+    }
 }

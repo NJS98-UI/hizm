@@ -245,6 +245,10 @@ public class FloatSlotsService extends Service implements SlotCard.Listener {
      */
     public static void onForegroundChanged(Context ctx, String fgPkg) {
         if (fgPkg == null || fgPkg.equals(LAST_FG)) return;
+        // 激活门：未激活 = 悬浮联动整体静默（不 ensure 不重建，参考自闭桌面零监听哲学）
+        try {
+            if (License.degraded(ctx)) { LAST_FG = fgPkg; return; }
+        } catch (Throwable ignored) {}
         LAST_FG = fgPkg;
         try {
             boolean onHome = ctx.getPackageName().equals(fgPkg);

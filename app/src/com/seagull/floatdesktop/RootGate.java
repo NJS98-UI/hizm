@@ -186,10 +186,9 @@ public final class RootGate {
         // 8) 电池优化白名单：后台不被杀（保活第一层）
         cmds.add("dumpsys deviceidle whitelist +" + pkg);
 
-        for (String c : cmds) {
-            String out = Caps.exec(c);
-            Log.i(TAG, (out == null ? "✗" : "✓") + " " + c);
-        }
+        // 单次 su 会话跑完全部命令（一个授权弹窗，不再每条一个弹窗轰炸）
+        String out = Caps.execMulti(cmds);
+        Log.i(TAG, "grantAll 单会话完成: " + (out != null ? "ok" : "null"));
 
         // 9) 无障碍服务追加写（需要读当前值拼接，单独处理）
         grantA11y(ctx);
@@ -206,13 +205,12 @@ public final class RootGate {
             }
         } catch (Throwable ignored) {
         }
+        java.util.List<String> targetCmds = new ArrayList<>();
         for (String lp : targets) {
-            String out = Caps.exec("appops set " + lp + " SYSTEM_ALERT_WINDOW allow");
-            Log.i(TAG, (out == null ? "✗" : "✓") + " appops set " + lp + " SYSTEM_ALERT_WINDOW allow");
+            targetCmds.add("appops set " + lp + " SYSTEM_ALERT_WINDOW allow");
         }
-
-        // 11) 唤醒锁持有（KeepAliveService 常驻配合，保活第二层）
-        Caps.exec("svc power stayon true");
+        targetCmds.add("svc power stayon true");
+        Caps.execMulti(targetCmds);   // 同会话一次跑完
     }
 
     /** 无障碍开关直写（KeyMapService.ensureAccess 同款，RootGate 统一调度）。 */
