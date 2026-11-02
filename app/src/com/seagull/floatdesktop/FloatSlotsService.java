@@ -68,6 +68,7 @@ public class FloatSlotsService extends Service implements SlotCard.Listener {
         release(card2); card2 = null;
         FloatHost.detach("slot1");
         FloatHost.detach("slot2");
+        FloatMask.detachAll(this);   // D2 遮罩层兜底摘除
         FloatHost.clearImmune();
         super.onDestroy();
     }

@@ -223,6 +223,7 @@ public class SlotCard extends View implements
                     AmapMapDirect.show(c, pkg, fx, fy, fw, fh);
                     lastSent = new int[]{fx, fy, fw, fh};
                     mapLive = true;
+                    FloatMask.attach(c, slot, fx, fy, fw, fh);   // D2 遮罩层
                     postInvalidate();
                 }
                 return;
@@ -246,6 +247,8 @@ public class SlotCard extends View implements
                     try {
                         AmapMapDirect.show(getContext(), pkg,
                                 rect[0], rect[1], rect[2], rect[3]);
+                        FloatMask.attach(getContext(), slot,
+                                rect[0], rect[1], rect[2], rect[3]);   // D2 遮罩层
                         armReassert();
                     } catch (Throwable ignored) {
                     }
@@ -299,6 +302,7 @@ public class SlotCard extends View implements
         try {
             if (AmapMapDirect.placeable(pkg)) {
                 AmapMapDirect.close(getContext(), pkg);
+                FloatMask.detach(getContext(), slot);   // D2 遮罩层同步摘
                 mapLive = false;
                 live = false;
                 lastSent = null;
