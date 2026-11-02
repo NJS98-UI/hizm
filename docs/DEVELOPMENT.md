@@ -210,6 +210,32 @@ bash app/build.sh
 
 ---
 
+## 5c. 对照「自闭极简桌面」复盘（2026-11-02，悬浮架构收敛）
+
+用户反馈三连（车机实战）：①频繁 root 授权弹窗 ②频繁触发挂载悬浮窗挡界面 ③激活锁失效还能挂。
+反编译参考实现（`com.cartech.desktop`，targetSdk 28）逐条对照后落地：
+
+### 参考实现的关键策略（zibi-out/jadx-a42）
+1. **单 Activity 常驻**：悬浮调度全在 DeskActivity 内，无 Service 重建循环
+2. **无障碍零监听**：`DotA11y.onAccessibilityEvent` 空实现——只当 back/home/recents/后台拉起豁免的扳机用
+3. **showmap 防重**：`kuwoFloated + kuwoLastRect` 同矩形跳过（skip 日志限 3 条防刷屏）
+4. **状态门**：`floatsSuppressed`（全屏 overlay 让位时 true，重发任务全部短路）+ `kuwoResendGen` 代际号（旧重发任务作废）
+5. **离开桌面**：closemap 全槽收 + floatsSuppressed=true；**回桌面**：restoreMapIfBound 重置状态重挂
+6. **root 零运行时调用**：仅安装期授权一次
+
+### 海鸥的修复（对照清单逐项）
+- F1 `slotAutoMount` 默认 **false**（频繁拉起的根源；设置页可开）
+- F2 `onForegroundChanged` degraded 短路：未激活时悬浮联动整体静默
+- F3 `Caps.execMulti`：grantAll 9+N 条命令合并**单次 su 会话**（之前每条一个会话 = KSU 弹窗轰炸）
+- F4 show 出口拦截（上轮）+ reload 失效即收起（上轮）——degraded 全链静默闭环
+
+### 悬浮槽架构下 License 门的迁位记录
+旧架构门在 `deploySlot()` 第二行；悬浮改造后 `floatMode()` 第一行 return 导致门被短路。
+现收口三层：绑定拒（FloatSlotsService）→ 开机跳过（SlotAutoMount）→ **show 唯一出口拦截**
+（AmapMapDirect.show 首行）+ reload 失效即收起。反向验证：degraded 时「showmap 拦截×4 + 窗口=0」。
+
+---
+
 ## 6. 已知限制
 
 - **应用真界面窗口四角是直角**：窗口归应用自己开，广播只能指挥位置/大小，指挥不了形状。圆角只能海鸥自己画的层做（应用窗改不了）。
