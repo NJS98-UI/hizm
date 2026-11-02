@@ -176,3 +176,17 @@ box.setOnTouchListener { v, ev ->
 ### 构建产物
 - 海鸥桌面：`app/build.sh`（统一签名 `713305f0...`）→ `Download/海鸥悬浮桌面-应用管理版.apk`
 - MD3Music：tag `v6.3.5` → CI → `Download/MD3Music-悬浮版-v6.3.5.apk`
+
+### 端到端真机验收（2026-11-02，Redmi K60 / HyperOS，双包装机后）
+
+| 验收项 | 结果 |
+|---|---|
+| 悬浮挂载（v6.3.5） | ✅ Md3Float=7 窗口段正常 |
+| ① L2：悬浮中点应用图标 | ✅ 悬浮窗 before=7 after=7（没收），MD3 退后台（前台=微信） |
+| ② mask：回海鸥桌面 | ✅ SeagullMask=7，与 Md3Float 共存（mask 在下） |
+| ③ outside 校准 | 代码在包（编译过），长期观察漂移是否出现 |
+| 遗留观察1（自动挂载链无振荡） | ✅ 挂载链一次成功无循环（logcat 无 resume↔toBack 抖动） |
+
+### 技能库同步
+`seagull-float-inject-skill` SKILL.md 补「防泄漏三件套」章节 + code/ 更新
+CarFloatHook.flutter-native.kt（①③）、新增 FloatMask.java（②）。
